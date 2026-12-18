@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+build/
+*.dSYM
+*.xcworkspace
+xcuserdata/
+.DS_Store

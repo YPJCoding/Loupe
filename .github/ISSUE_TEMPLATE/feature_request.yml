@@ -1,0 +1,23 @@
+name: Feature Request
+description: Suggest an idea or improvement for Loupe
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the workflow or pain point this feature would solve.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working while keeping Loupe fast and lightweight.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Add any mockups, references, or extra details.
