@@ -17,6 +17,7 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
     private let statusBarIconSwitch = NSSwitch()
     private let englishSwitch = NSSwitch()
     private let approvalMessage = NSStackView()
+    private let hiddenMenuBarHint = NSTextField(wrappingLabelWithString: L10n.Settings.hiddenMenuBarIconHint())
     private let shortcutPicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let directoryTable = ScanDirectoryTableView()
     private let indexedCount = NSTextField(labelWithString: "")
@@ -27,6 +28,7 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
     private var directoryExists: [String: Bool] = [:]
     private var directoryCheck: Task<Void, Never>?
     private var loginTask: Task<Void, Never>?
+    private var isUpdatingLoginItem = false
 
     var onPreferredHeightChanged: (() -> Void)?
     var onHotKeyChanged: (() -> Void)?
@@ -73,6 +75,7 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
     func refreshAll() {
         refreshLoginItemAsync()
         statusBarIconSwitch.state = preferences.showStatusBarIcon ? .on : .off
+        updateHiddenMenuBarHint(notifyHeightChange: false)
         englishSwitch.state = preferences.switchToEnglishOnOpen ? .on : .off
         selectActiveShortcut()
         updateIndexedAppCount()
@@ -106,7 +109,7 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
         let approvalLabel = NSTextField(wrappingLabelWithString: L10n.Settings.loginApprovalHint())
         approvalLabel.font = .systemFont(ofSize: 11)
         approvalLabel.textColor = .secondaryLabelColor
-        approvalLabel.preferredMaxLayoutWidth = SettingsLayout.rowWidth - 150
+        approvalLabel.preferredMaxLayoutWidth = SettingsLayout.rowWidth - 190
         approvalLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         approvalMessage.orientation = .horizontal
@@ -118,12 +121,20 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
         approvalMessage.widthAnchor.constraint(equalToConstant: SettingsLayout.rowWidth).isActive = true
         approvalMessage.isHidden = true
 
+        hiddenMenuBarHint.font = .systemFont(ofSize: 11)
+        hiddenMenuBarHint.textColor = .secondaryLabelColor
+        hiddenMenuBarHint.preferredMaxLayoutWidth = SettingsLayout.rowWidth
+        hiddenMenuBarHint.widthAnchor.constraint(equalToConstant: SettingsLayout.rowWidth).isActive = true
+        hiddenMenuBarHint.isHidden = preferences.showStatusBarIcon
+
         let rows = SettingsLayout.verticalStack(spacing: 0)
         SettingsLayout.append(switchRow(L10n.Settings.launchAtLogin(), control: loginSwitch), to: rows)
         rows.addArrangedSubview(approvalMessage)
         rows.setCustomSpacing(5, after: approvalMessage)
         SettingsLayout.append(insetDivider(), to: rows)
         SettingsLayout.append(switchRow(L10n.Settings.showMenuBarIcon(), control: statusBarIconSwitch), to: rows)
+        rows.addArrangedSubview(hiddenMenuBarHint)
+        rows.setCustomSpacing(6, after: hiddenMenuBarHint)
         SettingsLayout.append(insetDivider(), to: rows)
         SettingsLayout.append(switchRow(L10n.Settings.switchToEnglishInput(), control: englishSwitch), to: rows)
         SettingsLayout.append(insetDivider(), to: rows)
@@ -335,21 +346,26 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     private func refreshLoginItemAsync() {
+        guard !isUpdatingLoginItem else { return }
         loginTask?.cancel()
         loginTask = Task { [weak self] in
             let status = await LoginItemManager.fetchStatus()
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, !self.isUpdatingLoginItem else { return }
             self.applyLoginItemStatus(status)
         }
     }
 
     @objc private func changeLoginItem() {
         let desired = loginSwitch.state == .on
+        isUpdatingLoginItem = true
         loginSwitch.isEnabled = false
         loginTask?.cancel()
         loginTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.loginSwitch.isEnabled = true }
+            defer {
+                self.isUpdatingLoginItem = false
+                self.loginSwitch.isEnabled = true
+            }
             do {
                 let status = try await LoginItemManager.setEnabled(desired)
                 guard !Task.isCancelled else { return }
@@ -373,7 +389,17 @@ final class SettingsViewController: NSViewController, NSTableViewDataSource, NST
 
     @objc private func changeStatusBarIcon() {
         preferences.showStatusBarIcon = statusBarIconSwitch.state == .on
+        updateHiddenMenuBarHint(notifyHeightChange: true)
         onStatusBarIconChanged?()
+    }
+
+    private func updateHiddenMenuBarHint(notifyHeightChange: Bool) {
+        let shouldHide = preferences.showStatusBarIcon
+        guard hiddenMenuBarHint.isHidden != shouldHide else { return }
+        hiddenMenuBarHint.isHidden = shouldHide
+        if notifyHeightChange {
+            onPreferredHeightChanged?()
+        }
     }
 
     @objc private func changeEnglish() {

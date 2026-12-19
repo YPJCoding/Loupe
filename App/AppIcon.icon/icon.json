@@ -2,18 +2,31 @@
   "features" : [
     "refractivity"
   ],
-  "fill" : {
-    "linear-gradient" : [
-      "extended-srgb:0.27451,0.61569,1.00000,1.00000",
-      "extended-srgb:0.00392,0.46667,0.97647,1.00000"
-    ]
-  },
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "extended-srgb:1.00000,1.00000,1.00000,1.00000",
+          "extended-srgb:0.93725,0.94902,0.96863,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "extended-srgb:0.14118,0.14902,0.16863,1.00000",
+          "extended-srgb:0.07451,0.07843,0.09412,1.00000"
+        ]
+      }
+    }
+  ],
   "groups" : [
     {
       "layers" : [
         {
-          "image-name" : "6_magnifier_frame.svg",
-          "name" : "6_magnifier_frame",
+          "image-name" : "magnifier_frame.svg",
+          "name" : "magnifier_frame",
           "opacity" : 1
         }
       ],
@@ -21,89 +34,154 @@
       "name" : "Magnifier Frame",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.6
+        "opacity" : 0.62
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.3
+        "value" : 0.36
       }
     },
     {
-      "blur-material" : 0.18,
+      "blur-material" : null,
       "layers" : [
         {
           "glass" : true,
-          "image-name" : "5_lens_glass.svg",
-          "name" : "5_lens_glass",
-          "opacity" : 0.14
+          "image-name" : "lens_glass.svg",
+          "name" : "lens_glass",
+          "opacity" : 0.15
         }
       ],
       "lighting" : "individual",
       "name" : "Glass Lens",
       "refractivity" : {
-        "depth" : 0.5,
+        "depth" : 0.21,
         "enabled" : true,
-        "strength" : 0.7
+        "strength" : 0.1
       },
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.5
+        "opacity" : 0.48
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.4
+        "value" : 0.42
       }
     },
     {
       "layers" : [
         {
-          "image-name" : "4_a_right_leg.svg",
-          "name" : "4_a_right_leg",
-          "opacity" : 0.84
+          "glass" : true,
+          "image-name" : "tile_2_yellow_mag.svg",
+          "name" : "tile_2_yellow_mag",
+          "opacity" : 0.96
         },
         {
-          "image-name" : "3_a_crossbar.svg",
-          "name" : "3_a_crossbar",
-          "opacity" : 0.56
+          "glass" : true,
+          "image-name" : "tile_4_red_mag.svg",
+          "name" : "tile_4_red_mag",
+          "opacity" : 0.96
         },
         {
-          "image-name" : "2_a_left_leg.svg",
-          "name" : "2_a_left_leg",
-          "opacity" : 0.44
+          "glass" : true,
+          "image-name" : "tile_5_silver_mag.svg",
+          "name" : "tile_5_silver_mag",
+          "opacity" : 0.96
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_6_magenta_mag.svg",
+          "name" : "tile_6_magenta_mag",
+          "opacity" : 0.96
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_8_blue_mag.svg",
+          "name" : "tile_8_blue_mag",
+          "opacity" : 0.96
         }
       ],
       "lighting" : "individual",
-      "name" : "Ribbon A",
+      "name" : "Magnified Grid",
       "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.35
+        "kind" : "layer-color",
+        "opacity" : 0.62
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.35
+        "value" : 0.5
       }
     },
     {
+      "blur-material" : null,
       "layers" : [
         {
-          "glass" : false,
-          "image-name" : "1_blueprint_grid.svg",
-          "name" : "1_blueprint_grid",
-          "opacity" : 1
+          "glass" : true,
+          "image-name" : "tile_1_green.svg",
+          "name" : "tile_1_green",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_2_yellow.svg",
+          "name" : "tile_2_yellow",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_3_orange.svg",
+          "name" : "tile_3_orange",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_4_red.svg",
+          "name" : "tile_4_red",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_6_magenta.svg",
+          "name" : "tile_6_magenta",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_7_purple.svg",
+          "name" : "tile_7_purple",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_8_blue.svg",
+          "name" : "tile_8_blue",
+          "opacity" : 0.9
+        },
+        {
+          "glass" : true,
+          "image-name" : "tile_9_teal.svg",
+          "name" : "tile_9_teal",
+          "opacity" : 0.9
         }
       ],
-      "name" : "Blueprint Grid",
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "lighting" : "individual",
+      "name" : "App Grid",
+      "opacity" : 1,
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 0.5
       },
-      "specular" : false,
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.58
+      },
+      "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.3
+        "value" : 0.46
       }
     }
   ],

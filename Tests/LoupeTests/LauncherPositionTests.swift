@@ -80,6 +80,13 @@ struct LauncherPositionTests {
         let fromZero = LauncherPosition(topCenter: CGPoint(x: 100, y: 200), in: zeroFrame)
         #expect(fromZero == LauncherPosition.defaultPosition)
 
+        let fromNull = LauncherPosition(topCenter: CGPoint(x: 100, y: 200), in: .null)
+        #expect(fromNull == LauncherPosition.defaultPosition)
+        let nullPlacement = LauncherPosition.place(CGPoint(x: 100, y: 200), in: .null, barWidth: barWidth, minimumHeight: minimumHeight)
+        #expect(nullPlacement.topCenter.x.isFinite && nullPlacement.topCenter.y.isFinite)
+        let infPlacement = LauncherPosition.place(CGPoint(x: 100, y: 200), in: .infinite, barWidth: barWidth, minimumHeight: minimumHeight)
+        #expect(infPlacement.topCenter.x.isFinite && infPlacement.topCenter.y.isFinite)
+
         let dualSnap = place(CGPoint(x: -715, y: 748))
         #expect(dualSnap.snappedHorizontally && dualSnap.snappedVertically)
         #expect(dualSnap.topCenter == CGPoint(x: -720, y: 744))

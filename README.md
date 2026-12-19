@@ -63,13 +63,13 @@ Common build options:
 make install INSTALL_DIR=/Applications
 
 # Package .zip, .dmg, and SHA256SUMS.txt for GitHub Releases
-make dist VERSION=1.0.0
+make dist VERSION=1.1.0
 
 # Build a Universal Binary (arm64 + x86_64) release package
-make dist VERSION=1.0.0 ARCHS="arm64 x86_64"
+make dist VERSION=1.1.0 ARCHS="arm64 x86_64"
 
 # Sign with a Developer ID certificate (automatically enables Hardened Runtime & timestamp)
-make dist VERSION=1.0.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+make dist VERSION=1.1.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 ```
 
 ## Shortcuts

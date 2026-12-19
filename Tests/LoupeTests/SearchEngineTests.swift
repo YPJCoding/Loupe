@@ -49,6 +49,9 @@ struct SearchEngineTests {
         let entries = [weChat, music, code]
         #expect(SearchEngine.search("weiXin", in: entries) == [weChat])
         #expect(SearchEngine.search("wyyy", in: entries) == [music])
+        #expect(SearchEngine.search("wyyyy", in: entries) == [music])
+        #expect(SearchEngine.search("yinyue", in: entries) == [music])
+        #expect(SearchEngine.search("we chat", in: entries) == [weChat])
         #expect(SearchEngine.search("wc", in: entries) == [weChat])
         #expect(SearchEngine.search("vsc", in: entries) == [code])
         #expect(SearchEngine.search("eixin", in: entries) == [weChat])

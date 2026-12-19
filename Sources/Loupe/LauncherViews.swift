@@ -87,8 +87,8 @@ final class GlassCardContainer: NSView {
             let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             layer?.shadowColor = NSColor.black.cgColor
             layer?.shadowOpacity = dark ? 0.36 : 0.14
-            layer?.shadowRadius = dark ? 18 : 14
-            layer?.shadowOffset = CGSize(width: 0, height: dark ? -7 : -5)
+            layer?.shadowRadius = dark ? 16 : 14
+            layer?.shadowOffset = CGSize(width: 0, height: dark ? -6 : -5)
             borderLayer.borderColor = (dark ? NSColor.white : .black)
                 .withAlphaComponent(dark ? 0.16 : 0.09)
                 .cgColor
@@ -174,6 +174,8 @@ final class AppResultCell: NSTableCellView {
     private let icon = NSImageView()
     private let name = NSTextField(labelWithString: "")
     private let secondary = NSTextField(labelWithString: "")
+    private let secondarySuffix = NSTextField(labelWithString: "")
+    private let secondaryRow = NSStackView()
     private let shortcut = NSImageView()
     var representedPath: String?
 
@@ -189,11 +191,21 @@ final class AppResultCell: NSTableCellView {
         secondary.textColor = .secondaryLabelColor
         secondary.lineBreakMode = .byTruncatingTail
         secondary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        secondarySuffix.font = .systemFont(ofSize: 11.5)
+        secondarySuffix.textColor = .secondaryLabelColor
+        secondarySuffix.setContentCompressionResistancePriority(.required, for: .horizontal)
+        secondarySuffix.setContentHuggingPriority(.required, for: .horizontal)
+        secondaryRow.orientation = .horizontal
+        secondaryRow.alignment = .centerY
+        secondaryRow.spacing = 4
+        secondaryRow.addArrangedSubview(secondary)
+        secondaryRow.addArrangedSubview(secondarySuffix)
+        secondaryRow.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shortcut.image = NSImage(systemSymbolName: "return", accessibilityDescription: L10n.Launcher.returnKeyAccessibility())?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
         shortcut.contentTintColor = .secondaryLabelColor
 
-        let labels = NSStackView(views: [name, secondary])
+        let labels = NSStackView(views: [name, secondaryRow])
         labels.orientation = .vertical
         labels.alignment = .leading
         labels.spacing = 1
@@ -218,12 +230,21 @@ final class AppResultCell: NSTableCellView {
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(title: String, subtitle: String?, icon: NSImage?, representedPath: String? = nil) {
+    func configure(
+        title: String,
+        subtitle: String?,
+        subtitleSuffix: String? = nil,
+        icon: NSImage?,
+        representedPath: String? = nil
+    ) {
         self.representedPath = representedPath
         self.icon.image = icon
         name.stringValue = title
         secondary.stringValue = subtitle ?? ""
         secondary.isHidden = subtitle == nil
+        secondarySuffix.stringValue = subtitleSuffix ?? ""
+        secondarySuffix.isHidden = subtitleSuffix == nil
+        secondaryRow.isHidden = subtitle == nil && subtitleSuffix == nil
     }
 
     func updateIcon(_ image: NSImage, forPath path: String) {

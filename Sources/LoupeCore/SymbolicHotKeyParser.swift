@@ -40,14 +40,29 @@ public enum SymbolicHotKeyParser {
         guard assumeSystemDefaults else { return false }
         switch preset {
         case .commandSpace:
-            // Spotlight search (ID 64) defaults to enabled on macOS unless explicitly overridden.
-            return entries?["64"] == nil
+            // Spotlight search (ID 64) defaults to enabled on macOS unless explicitly disabled or rebound.
+            return defaultEntryConflicts(id: "64", in: entries)
         case .controlSpace:
-            // Select previous input source (ID 60) defaults to enabled on macOS unless explicitly overridden.
-            return entries?["60"] == nil
+            // Select previous input source (ID 60) defaults to enabled on macOS unless explicitly disabled or rebound.
+            return defaultEntryConflicts(id: "60", in: entries)
         case .optionSpace:
             return false
         }
+    }
+
+    /// Returns true if a default system shortcut ID is absent (enabled by default) or explicitly
+    /// enabled without custom `value.parameters` (inherits macOS default key binding).
+    private static func defaultEntryConflicts(id: String, in entries: [String: Any]?) -> Bool {
+        guard let rawEntry = entries?[id] else { return true }
+        guard let entry = rawEntry as? [String: Any] else { return false }
+        guard isEnabled(entry["enabled"]) else { return false }
+        if let value = entry["value"] as? [String: Any],
+           let params = parseParameters(value["parameters"]),
+           params.count >= 3 {
+            // Rebound to explicit parameters already inspected in the main loop above.
+            return false
+        }
+        return true
     }
 
     private static func isEnabled(_ raw: Any?) -> Bool {

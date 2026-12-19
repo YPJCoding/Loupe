@@ -4,15 +4,22 @@ public struct AppIndexRoot: Sendable {
     private(set) var directoryStamps: [String: Date?] = [:]
     private(set) var infoPlistStamps: [String: Date?] = [:]
     private(set) var canonicalKeys: [String: String] = [:]
+    private(set) var preferredLanguages: [String] = Locale.preferredLanguages
     public private(set) var hadReadError = false
     public private(set) var entries: [String: AppEntry] = [:]
 
     public init() {}
 
     func isUpToDate() -> Bool {
-        guard !hadReadError else { return false }
-        guard directoryStamps.allSatisfy({ Self.modifiedDate(atPath: $0.key) == $0.value }) else { return false }
-        return infoPlistStamps.allSatisfy { Self.modifiedDate(atPath: $0.key) == $0.value }
+        guard !hadReadError, preferredLanguages == Locale.preferredLanguages else { return false }
+        guard directoryStamps.allSatisfy({
+            guard let expected = $0.value, let current = Self.modifiedDate(atPath: $0.key) else { return false }
+            return current == expected
+        }) else { return false }
+        return infoPlistStamps.allSatisfy {
+            guard let expected = $0.value, let current = Self.modifiedDate(atPath: $0.key) else { return false }
+            return current == expected
+        }
     }
 
     mutating func scan(
@@ -150,10 +157,13 @@ public struct AppIndexRoot: Sendable {
                     entries[entryKey] = AppEntry(url: entryURL, displayName: displayName, fileName: fileName)
                 }
             } else if remainingDepth > 1 {
+                let childCaseSensitive = isSymlink
+                    ? ScanDirectory.volumeIsCaseSensitive(for: target)
+                    : rootCaseSensitive
                 scanDirectory(
                     child,
                     remainingDepth: remainingDepth - 1,
-                    rootCaseSensitive: rootCaseSensitive,
+                    rootCaseSensitive: childCaseSensitive,
                     previous: previous,
                     visitedDirectories: &visitedDirectories,
                     seenCanonicalApps: &seenCanonicalApps

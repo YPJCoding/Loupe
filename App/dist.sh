@@ -4,7 +4,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT_DIR/build/Loupe.app"
 DIST_DIR="$ROOT_DIR/build/dist"
-ARCHS_STR="${ARCHS:-arm64}"
 
 if [[ ! -d "$APP_DIR" ]]; then
     echo "Error: $APP_DIR not found. Run ./App/build.sh first." >&2
@@ -12,11 +11,15 @@ if [[ ! -d "$APP_DIR" ]]; then
 fi
 
 VERSION="${VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/Contents/Info.plist")}"
-ARCH_LIST=(${=ARCHS_STR})
-if [[ ${#ARCH_LIST[@]} -gt 1 ]]; then
+BINARY_PATH="$APP_DIR/Contents/MacOS/Loupe"
+ACTUAL_ARCHS=($(lipo -archs "$BINARY_PATH"))
+if [[ ${#ACTUAL_ARCHS[@]} -gt 1 ]]; then
     ARCH_TAG="universal"
+elif [[ ${#ACTUAL_ARCHS[@]} -eq 1 ]]; then
+    ARCH_TAG="${ACTUAL_ARCHS[1]}"
 else
-    ARCH_TAG="${ARCH_LIST[1]}"
+    echo "Error: could not detect binary architectures in $BINARY_PATH" >&2
+    exit 1
 fi
 
 BASE_NAME="Loupe-${VERSION}-${ARCH_TAG}"

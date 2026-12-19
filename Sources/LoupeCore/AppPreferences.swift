@@ -14,6 +14,7 @@ public final class AppPreferences {
     }
 
     private let defaults: UserDefaults
+    private var cachedScanDirectories: [String] = []
 
     public var hotKeyPreset: HotKeyPreset {
         get { defaults.string(forKey: Key.hotKeyPreset).flatMap(HotKeyPreset.init(rawValue:)) ?? .defaultPreset }
@@ -31,14 +32,11 @@ public final class AppPreferences {
     }
 
     public var scanDirectories: [String] {
-        get {
-            guard let stored = defaults.stringArray(forKey: Key.scanDirectories) else {
-                return ScanDirectory.defaults
-            }
-            return ScanDirectory.deduplicate(stored)
-        }
+        get { cachedScanDirectories }
         set {
-            defaults.set(ScanDirectory.deduplicate(newValue), forKey: Key.scanDirectories)
+            let sanitized = ScanDirectory.deduplicate(newValue)
+            cachedScanDirectories = sanitized
+            defaults.set(sanitized, forKey: Key.scanDirectories)
         }
     }
 
@@ -69,6 +67,11 @@ public final class AppPreferences {
             Key.topYRatio: Double(LauncherPosition.defaultPosition.topYRatio)
         ])
         launchCounts = Self.loadSanitizedLaunchCounts(from: defaults)
+        if let stored = defaults.stringArray(forKey: Key.scanDirectories) {
+            cachedScanDirectories = ScanDirectory.deduplicate(stored)
+        } else {
+            cachedScanDirectories = ScanDirectory.defaults
+        }
     }
 
     public func recordLaunch(at path: String) {
@@ -98,9 +101,9 @@ public final class AppPreferences {
         cleaned.reserveCapacity(raw.count)
         for (key, value) in raw where !key.isEmpty {
             if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
-                let intValue = number.intValue
-                if intValue > 0 {
-                    cleaned[key] = intValue
+                let doubleValue = number.doubleValue
+                if doubleValue.isFinite, doubleValue >= 1, doubleValue < Double(Int.max) {
+                    cleaned[key] = Int(doubleValue)
                 }
             }
         }

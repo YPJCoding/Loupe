@@ -7,6 +7,7 @@ final class EnglishInputSource {
 
     private var cachedSource: TISInputSource?
     private var previousSource: TISInputSource?
+    private var previousSourceID: String?
     private var switchedSourceID: String?
     private var observer: NSObjectProtocol?
 
@@ -31,6 +32,7 @@ final class EnglishInputSource {
 
     func select() {
         guard previousSource == nil,
+              !IsSecureEventInputEnabled(),
               let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return }
         if isEnglishKeyboardLayout(current) { return }
 
@@ -49,21 +51,28 @@ final class EnglishInputSource {
     func restore() {
         guard let previousSource else { return }
         let expectedID = switchedSourceID
+        let priorID = previousSourceID
         self.previousSource = nil
+        self.previousSourceID = nil
         self.switchedSourceID = nil
 
         if let expectedID,
            let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
            let currentID = stringProperty(kTISPropertyInputSourceID, of: current),
-           currentID != expectedID {
+           currentID != expectedID,
+           currentID != priorID {
+            // User manually switched to a third input source; respect their choice.
             return
         }
+        // Re-select even when currentID == priorID because TISSelectInputSource is asynchronous and
+        // the earlier switch to English may still be in flight when the user presses Esc rapidly.
         TISSelectInputSource(previousSource)
     }
 
     /// Drops the saved prior input source without restoring it (used when launching another app).
     func discardPendingRestore() {
         previousSource = nil
+        previousSourceID = nil
         switchedSourceID = nil
     }
 
@@ -90,6 +99,7 @@ final class EnglishInputSource {
         guard TISSelectInputSource(source) == noErr else { return false }
         cachedSource = source
         previousSource = current
+        previousSourceID = stringProperty(kTISPropertyInputSourceID, of: current)
         switchedSourceID = stringProperty(kTISPropertyInputSourceID, of: source)
         return true
     }

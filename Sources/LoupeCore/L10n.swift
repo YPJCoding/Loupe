@@ -138,10 +138,10 @@ public enum L10n {
             pick(en: "Return", zh: "回车", language: language)
         }
 
-        public static func calculationSubtitle(expression: String, in language: AppLanguage = .current) -> String {
+        public static func calculationCopySuffix(in language: AppLanguage = .current) -> String {
             pick(
-                en: "\(expression) · Return to copy",
-                zh: "\(expression) · 回车复制",
+                en: "· Return to copy",
+                zh: "· 回车复制",
                 language: language
             )
         }
@@ -166,6 +166,14 @@ public enum L10n {
 
         public static func showMenuBarIcon(in language: AppLanguage = .current) -> String {
             pick(en: "Show menu bar icon", zh: "显示菜单栏图标", language: language)
+        }
+
+        public static func hiddenMenuBarIconHint(in language: AppLanguage = .current) -> String {
+            pick(
+                en: "When hidden, open Loupe with your shortcut and press ⌘, for Settings.",
+                zh: "隐藏后可按快捷键呼出搜索框，再按 ⌘, 打开设置。",
+                language: language
+            )
         }
 
         public static func switchToEnglishInput(in language: AppLanguage = .current) -> String {

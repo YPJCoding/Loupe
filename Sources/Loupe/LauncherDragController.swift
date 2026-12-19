@@ -62,8 +62,8 @@ final class LauncherDragController: NSObject, NSGestureRecognizerDelegate {
         return true
     }
 
-    func cancel(save: Bool) {
-        finish(save: save)
+    func cancel(save: Bool, restoreFocus: Bool = true) {
+        finish(save: save, restoreFocus: restoreFocus)
     }
 
     @objc private func handleDrag(_ recognizer: NSPanGestureRecognizer) {
@@ -80,9 +80,9 @@ final class LauncherDragController: NSObject, NSGestureRecognizerDelegate {
             move(to: mouse)
         case .ended:
             move(to: mouse)
-            finish(save: true)
+            finish(save: true, restoreFocus: true)
         case .cancelled, .failed:
-            finish(save: false)
+            finish(save: false, restoreFocus: true)
         default:
             break
         }
@@ -117,7 +117,7 @@ final class LauncherDragController: NSObject, NSGestureRecognizerDelegate {
         alignmentGuides?.update(horizontalSnap: state.snappedHorizontally, verticalSnap: state.snappedVertically)
     }
 
-    private func finish(save: Bool) {
+    private func finish(save: Bool, restoreFocus: Bool) {
         guard let state = drag else { return }
         if save, let panel {
             panel.commitPosition(LauncherPosition(topCenter: panel.currentTopCenter, in: state.screen.visibleFrame))
@@ -125,6 +125,8 @@ final class LauncherDragController: NSObject, NSGestureRecognizerDelegate {
         alignmentGuides?.orderOut(nil)
         alignmentGuides = nil
         drag = nil
-        panel?.restoreFocusAfterDrag()
+        if restoreFocus {
+            panel?.restoreFocusAfterDrag()
+        }
     }
 }

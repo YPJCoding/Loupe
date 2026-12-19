@@ -15,9 +15,9 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
     private static let visibleRows = 8
     private static let cardGap: CGFloat = 12
     private static let cardInset: CGFloat = 10
-    private static let shadowHorizontalInset: CGFloat = 32
-    private static let shadowTopInset: CGFloat = 22
-    private static let shadowBottomInset: CGFloat = 36
+    private static let shadowHorizontalInset: CGFloat = 48
+    private static let shadowTopInset: CGFloat = 24
+    private static let shadowBottomInset: CGFloat = 52
 
     private let preferences: AppPreferences
     private let iconCache = AppIconCache()
@@ -29,15 +29,16 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
     private let scrollView = NSScrollView()
     private let resultsCard = GlassCardContainer(cornerRadius: LauncherPanel.resultsCornerRadius)
     private var resultsHeight: NSLayoutConstraint?
-    private var lastBackingScale: CGFloat = 2
     private var entries: [AppEntry] = []
     private var results: [LauncherResult] = []
     private(set) var currentTopCenter = NSPoint.zero
     private var barWidth = LauncherPanel.width
     private var rowLimit = LauncherPanel.visibleRows
     private var screenObserver: NSObjectProtocol?
+    private var pendingHideReason: HideReason?
 
     var isLauncherVisible: Bool { isVisible }
+    var editMenu: NSMenu?
     var onLaunch: ((AppEntry) -> Void)?
     var onOpenSettings: (() -> Void)?
     var onDidBecomeKey: (() -> Void)?
@@ -120,13 +121,19 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
         return searchFieldEditor
     }
 
+    func prepareHide(reason: HideReason) {
+        pendingHideReason = reason
+    }
+
     func hide(reason: HideReason = .dismissed) {
+        let effectiveReason = pendingHideReason ?? reason
+        pendingHideReason = nil
         guard isVisible else { return }
-        dragController.cancel(save: false)
+        dragController.cancel(save: false, restoreFocus: false)
         orderOut(nil)
         makeFirstResponder(nil)
         resetState()
-        onHide?(reason)
+        onHide?(effectiveReason)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -157,7 +164,11 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+        // Forward only the Edit submenu so ⌘A/C/V/X/Z work across all keyboard layouts
+        // without accidentally triggering ⌘Q/⌘W on the non-activating launcher panel.
+        if editMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 
@@ -205,12 +216,14 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
         case let .calculation(expression, value):
             cell.configure(
                 title: "= \(value)",
-                subtitle: L10n.Launcher.calculationSubtitle(expression: expression),
+                subtitle: expression,
+                subtitleSuffix: L10n.Launcher.calculationCopySuffix(),
                 icon: AppResultCell.calculatorIcon
             )
         case let .application(entry):
             let subtitle = entry.fileName == entry.displayName ? nil : entry.fileName
-            let cached = iconCache.cachedIcon(forPath: entry.path)
+            let scale = screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            let cached = iconCache.cachedIcon(forPath: entry.path, scale: scale)
             cell.configure(
                 title: entry.displayName,
                 subtitle: subtitle,
@@ -219,7 +232,6 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
             )
             if cached == nil {
                 let path = entry.path
-                let scale = screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
                 iconCache.loadIcon(forPath: path, scale: scale) { [weak cell] loaded in
                     cell?.updateIcon(loaded, forPath: path)
                 }
@@ -366,13 +378,8 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTab
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                let scale = self.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-                if abs(scale - self.lastBackingScale) > 0.1 {
-                    self.lastBackingScale = scale
-                    self.iconCache.removeAll()
-                }
-                guard self.isVisible else { return }
+                guard let self, self.isVisible else { return }
+                self.dragController.cancel(save: false, restoreFocus: false)
                 let targetScreen = self.screen ?? ScreenGeometry.screen(containing: self.currentTopCenter) ?? NSScreen.main
                 guard let visibleFrame = targetScreen?.visibleFrame else { return }
                 self.place(at: self.preferences.launcherPosition.topCenter(in: visibleFrame), in: visibleFrame, snap: false)

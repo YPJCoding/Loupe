@@ -69,7 +69,7 @@ final class AppScanner {
             await MainActor.run { [weak self] in
                 guard let self, self.generation == currentGeneration else { return }
                 self.activeTask = nil
-                if didChange {
+                if didChange || rootsChanged {
                     self.index = finalIndex
                     self.publishEntries(pruneLaunchCounts: allRootsHealthy)
                 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFC815"/>
+      <stop offset="100%" stop-color="#F59E00"/>
+    </linearGradient>
+    <mask id="outsideLens">
+      <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF"/>
+      <circle cx="514.0" cy="504.0" r="248.0" fill="#000000"/>
+    </mask>
+  </defs>
+  <rect x="420.0" y="178.0" width="184.0" height="184.0" rx="46.0" ry="46.0" fill="url(#g)" mask="url(#outsideLens)"/>
+</svg>

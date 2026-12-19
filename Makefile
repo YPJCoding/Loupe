@@ -28,6 +28,9 @@ install: build
 			pgrep -x Loupe >/dev/null 2>&1 || break; \
 			sleep 0.2; \
 		done; \
+		if pgrep -x Loupe >/dev/null 2>&1; then \
+			echo "Error: Loupe is still running; quit it before installing." >&2; exit 1; \
+		fi; \
 	fi
 	@STAGE="$$(mktemp -d "$(INSTALL_DIR)/.Loupe.install.XXXXXX")"; \
 	trap 'rm -rf "$$STAGE"' EXIT; \

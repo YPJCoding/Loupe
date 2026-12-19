@@ -42,18 +42,27 @@ public enum CalculatorEngine {
     }
 
     private static func format(_ value: Value) -> String {
-        if value.double == 0 { return "0" }
-        if let decimal = value.decimal, let formatted = formatExactDecimal(decimal, doubleValue: value.double) {
-            return formatted
+        if let decimal = value.decimal {
+            if decimal.isZero { return "0" }
+            if let formatted = formatExactDecimal(decimal) {
+                return formatted
+            }
+            let decimalDouble = NSDecimalNumber(decimal: decimal).doubleValue
+            if decimalDouble.isFinite {
+                if decimalDouble == 0 { return "0" }
+                return String(format: "%.15g", locale: posixLocale, decimalDouble)
+                    .replacingOccurrences(of: "E", with: "e")
+            }
         }
+        if value.double == 0 { return "0" }
         return String(format: "%.15g", locale: posixLocale, value.double)
             .replacingOccurrences(of: "E", with: "e")
     }
 
-    private static func formatExactDecimal(_ decimal: Decimal, doubleValue: Double) -> String? {
+    private static func formatExactDecimal(_ decimal: Decimal) -> String? {
         guard !decimal.isNaN else { return nil }
-        let magnitude = abs(doubleValue)
-        guard magnitude >= 1e-4, magnitude < 1e15 else { return nil }
+        let magnitude = abs(NSDecimalNumber(decimal: decimal).doubleValue)
+        guard magnitude.isFinite, magnitude >= 1e-4, magnitude < 1e15 else { return nil }
 
         var copy = decimal
         let raw = NSDecimalString(&copy, posixLocale)
@@ -542,7 +551,20 @@ public enum CalculatorEngine {
                 hasComputation = true
                 guard let exponent = signedPower(depth: depth + 1) else { return nil }
                 let result = Foundation.pow(base.double, exponent.double)
-                return result.isFinite ? Value(result) : nil
+                guard result.isFinite else { return nil }
+                var exactDecimal: Decimal?
+                if let baseDecimal = base.decimal,
+                   exponent.double >= 0,
+                   exponent.double <= 32,
+                   exponent.double.rounded() == exponent.double {
+                    var baseCopy = baseDecimal
+                    var powered = Decimal()
+                    if NSDecimalPower(&powered, &baseCopy, Int(exponent.double), .plain) == .noError,
+                       !powered.isNaN {
+                        exactDecimal = powered
+                    }
+                }
+                return Value(result, decimal: exactDecimal)
             }
             return base
         }

@@ -14,6 +14,14 @@ struct SymbolicHotKeyParserTests {
         ]
         #expect(SymbolicHotKeyParser.hasConflict(for: .commandSpace, in: disabled) == false)
         #expect(SymbolicHotKeyParser.hasConflict(for: .controlSpace, in: disabled) == false)
+
+        // Enabled sparse entries without explicit `value` inherit macOS default key bindings.
+        let enabledSparse: [String: Any] = [
+            "64": ["enabled": true],
+            "60": ["enabled": 1]
+        ]
+        #expect(SymbolicHotKeyParser.hasConflict(for: .commandSpace, in: enabledSparse) == true)
+        #expect(SymbolicHotKeyParser.hasConflict(for: .controlSpace, in: enabledSparse) == true)
     }
 
     @Test func negativeParametersAndIntegerEnabledFlagsAreParsedCorrectly() {

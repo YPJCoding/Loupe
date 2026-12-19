@@ -204,6 +204,7 @@ final class SettingsLinkButton: NSButton {
         self.target = target
         self.action = action
         self.toolTip = toolTip
+        setAccessibilityRole(.link)
         setAccessibilityLabel(toolTip)
         isBordered = false
         controlSize = .small
@@ -245,6 +246,11 @@ final class SettingsLinkButton: NSButton {
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        isHovered = false
+        return super.sendAction(action, to: target)
     }
 
     private func updateLinkStyle() {

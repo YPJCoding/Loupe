@@ -10,7 +10,7 @@ ICON_COMPOSER_SRC="$ROOT_DIR/App/AppIcon.icon"
 ASSETS_CAR_SRC="$ROOT_DIR/App/Assets.car"
 ICON_RENDERER="$ROOT_DIR/App/render_icon.swift"
 ICTOOL_BIN="/Applications/Icon Composer.app/Contents/Executables/ictool"
-ARCHS_STR="${ARCHS:-arm64}"
+ARCHS_STR="${ARCHS:-$(uname -m)}"
 IDENTITY="${APP_IDENTITY:--}"
 
 cd "$ROOT_DIR"
@@ -54,10 +54,10 @@ elif git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 ACTOOL_BIN=""
-if [[ -x "/Applications/Xcode.app/Contents/Developer/usr/bin/actool" ]]; then
-    ACTOOL_BIN="/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
-elif xcrun --find actool >/dev/null 2>&1; then
+if xcrun --find actool >/dev/null 2>&1; then
     ACTOOL_BIN="$(xcrun --find actool)"
+elif [[ -x "/Applications/Xcode.app/Contents/Developer/usr/bin/actool" ]]; then
+    ACTOOL_BIN="/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
 fi
 
 if [[ -d "$ICON_COMPOSER_SRC" && -n "$ACTOOL_BIN" ]]; then
@@ -78,6 +78,8 @@ if [[ -d "$ICON_COMPOSER_SRC" && -n "$ACTOOL_BIN" ]]; then
     fi
     if [[ -f "$ICON_OUT_DIR/AppIcon.icns" ]]; then
         cp "$ICON_OUT_DIR/AppIcon.icns" "$CONTENTS_DIR/Resources/AppIcon.icns"
+    elif [[ -f "$ICON_SRC" ]]; then
+        cp "$ICON_SRC" "$CONTENTS_DIR/Resources/AppIcon.icns"
     fi
 elif [[ -f "$ASSETS_CAR_SRC" ]]; then
     cp "$ASSETS_CAR_SRC" "$CONTENTS_DIR/Resources/Assets.car"
@@ -87,6 +89,7 @@ elif [[ -f "$ASSETS_CAR_SRC" ]]; then
         cp "$ICON_SRC" "$CONTENTS_DIR/Resources/AppIcon.icns"
     fi
 else
+    RENDERED_ICON="$ICON_SRC"
     if [[ -d "$ICON_COMPOSER_SRC" && -x "$ICTOOL_BIN" && -f "$ICON_RENDERER" ]]; then
         if [[ ! -f "$ICON_SRC" ]] || [[ -n "$(find "$ICON_COMPOSER_SRC" -newer "$ICON_SRC" -print -quit 2>/dev/null)" ]]; then
             ICON_OUT_DIR="$TMP_WORK_DIR/icon-ictool"
@@ -100,11 +103,12 @@ else
                 --height 512 \
                 --scale 2 \
                 --design-generation 26 >/dev/null
-            swift "$ICON_RENDERER" "$ICON_OUT_DIR/master.png" "$ICON_SRC"
+            RENDERED_ICON="$ICON_OUT_DIR/AppIcon.icns"
+            swift "$ICON_RENDERER" "$ICON_OUT_DIR/master.png" "$RENDERED_ICON"
         fi
     fi
-    if [[ -f "$ICON_SRC" ]]; then
-        cp "$ICON_SRC" "$CONTENTS_DIR/Resources/AppIcon.icns"
+    if [[ -f "$RENDERED_ICON" ]]; then
+        cp "$RENDERED_ICON" "$CONTENTS_DIR/Resources/AppIcon.icns"
     fi
 fi
 

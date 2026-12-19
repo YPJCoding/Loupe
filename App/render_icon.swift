@@ -17,7 +17,10 @@ guard let nsImg = NSImage(contentsOfFile: srcPath),
     exit(1)
 }
 
-let cs = srcCG.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!
+guard let cs = srcCG.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpace(name: CGColorSpace.sRGB) else {
+    fputs("Failed to resolve color space for image: \(srcPath)\n", stderr)
+    exit(1)
+}
 
 func renderMaster(pixelSize: Int) -> CGImage {
     let s = CGFloat(pixelSize)
@@ -26,7 +29,7 @@ func renderMaster(pixelSize: Int) -> CGImage {
     let origin = ((s - iconSize) / 2.0).rounded()
     let drawRect = CGRect(x: origin, y: origin, width: iconSize, height: iconSize)
 
-    let ctx = CGContext(
+    guard let ctx = CGContext(
         data: nil,
         width: pixelSize,
         height: pixelSize,
@@ -34,7 +37,10 @@ func renderMaster(pixelSize: Int) -> CGImage {
         bytesPerRow: 0,
         space: cs,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    )!
+    ) else {
+        fputs("Failed to create CGContext for size \(pixelSize)\n", stderr)
+        exit(1)
+    }
     ctx.interpolationQuality = .high
 
     let shadowScale = s / 1024.0
@@ -48,7 +54,11 @@ func renderMaster(pixelSize: Int) -> CGImage {
     ctx.restoreGState()
 
     ctx.draw(srcCG, in: drawRect)
-    return ctx.makeImage()!
+    guard let rendered = ctx.makeImage() else {
+        fputs("Failed to render CGImage for size \(pixelSize)\n", stderr)
+        exit(1)
+    }
+    return rendered
 }
 
 let fm = FileManager.default

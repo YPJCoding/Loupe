@@ -63,13 +63,13 @@ make install
 make install INSTALL_DIR=/Applications
 
 # 打包用于 GitHub Releases 的 .zip、.dmg 与 SHA256 校验文件
-make dist VERSION=1.0.0
+make dist VERSION=1.1.0
 
 # 构建 Universal Binary（arm64 + x86_64）分发包
-make dist VERSION=1.0.0 ARCHS="arm64 x86_64"
+make dist VERSION=1.1.0 ARCHS="arm64 x86_64"
 
 # 使用开发者证书签名（自动启用 Hardened Runtime 与时间戳）
-make dist VERSION=1.0.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+make dist VERSION=1.1.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 ```
 
 ## 快捷键

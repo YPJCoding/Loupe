@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import LoupeCore
 
 @MainActor
@@ -13,11 +14,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKeys = HotKeyManager()
     private lazy var launcher = LauncherPanel(preferences: preferences)
     private var settings: SettingsWindowController?
-    private let englishInputSource = EnglishInputSource()
+    private var englishInputSource: EnglishInputSource?
     private var statusItem: NSStatusItem?
     private var hotKeyWarningItem: NSMenuItem?
     private lazy var statusBarIcon: NSImage = Self.makeStatusBarIcon()
     private var isDuplicateInstance = false
+    private var instanceLockFD: Int32 = -1
     private var reopenObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,15 +30,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcher.onDidBecomeKey = { [weak self] in
             guard let self, self.preferences.switchToEnglishOnOpen else { return }
-            self.englishInputSource.select()
+            let inputSource = self.englishInputSource ?? {
+                let instance = EnglishInputSource()
+                self.englishInputSource = instance
+                return instance
+            }()
+            inputSource.select()
         }
         launcher.onHide = { [weak self] reason in
             guard let self else { return }
             switch reason {
             case .dismissed:
-                self.englishInputSource.restore()
+                self.englishInputSource?.restore()
             case .launchedApplication:
-                self.englishInputSource.discardPendingRestore()
+                self.englishInputSource?.discardPendingRestore()
             }
         }
         scanner.onUpdate = { [weak self] entries in
@@ -56,23 +63,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if instanceLockFD >= 0 {
+            Darwin.close(instanceLockFD)
+            instanceLockFD = -1
+        }
         guard !isDuplicateInstance else { return }
         if let reopenObserver {
             DistributedNotificationCenter.default().removeObserver(reopenObserver)
             self.reopenObserver = nil
         }
-        englishInputSource.restore()
+        englishInputSource?.restore()
         hotKeys.stop()
     }
 
     private func terminateIfAnotherInstanceIsRunning() -> Bool {
         guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+
+        if let lockAcquired = acquireInstanceLock(bundleID: bundleID) {
+            if lockAcquired { return false }
+            notifyExistingInstanceAndTerminate(bundleID: bundleID)
+            return true
+        }
+
+        // Fallback if the Application Support directory is unavailable.
         let currentPID = ProcessInfo.processInfo.processIdentifier
         let hasExisting = NSRunningApplication
             .runningApplications(withBundleIdentifier: bundleID)
             .contains { $0.processIdentifier != currentPID && !$0.isTerminated }
         guard hasExisting else { return false }
 
+        notifyExistingInstanceAndTerminate(bundleID: bundleID)
+        return true
+    }
+
+    private func acquireInstanceLock(bundleID: String) -> Bool? {
+        guard let supportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let appDir = supportDir.appending(path: bundleID, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+        let lockPath = appDir.appending(path: "instance.lock").path
+        let fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
+            instanceLockFD = fd
+            return true
+        }
+        let err = errno
+        Darwin.close(fd)
+        return err == EWOULDBLOCK ? false : nil
+    }
+
+    private func notifyExistingInstanceAndTerminate(bundleID: String) {
         isDuplicateInstance = true
         DistributedNotificationCenter.default().postNotificationName(
             Self.reopenNotificationName,
@@ -81,7 +123,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             deliverImmediately: true
         )
         NSApp.terminate(nil)
-        return true
     }
 
     private func observeRemoteReopen() {
@@ -145,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: L10n.Menu.selectAll(), action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
+        launcher.editMenu = editMenu
 
         // Standard Window menu for ⌘W / ⌘M.
         let windowItem = NSMenuItem()
@@ -212,16 +254,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSColor.black.setFill()
             squircle.fill()
 
-            // Subtle translucent-cutout "A" in the background so it never overpowers the magnifier
+            // Subtle translucent-cutout 3x3 app grid echoing the Liquid Glass app icon
             ctx.saveGState()
             ctx.setBlendMode(.destinationOut)
-            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.34).cgColor)
-            ctx.setLineCap(.butt)
-            ctx.setLineWidth(134.0 * scale)
-            ctx.move(to: pt(718, -80)); ctx.addLine(to: pt(66, 1100))
-            ctx.move(to: pt(-64, 616)); ctx.addLine(to: pt(1088, 616))
-            ctx.move(to: pt(632, -80)); ctx.addLine(to: pt(1312, 1100))
-            ctx.strokePath()
+            ctx.setFillColor(NSColor.black.withAlphaComponent(0.36).cgColor)
+            let tileSize: CGFloat = 184.0
+            let tileGap: CGFloat = 62.0
+            let tileRadius: CGFloat = 44.0
+            let gridSpan = 3.0 * tileSize + 2.0 * tileGap
+            let gridStart = (1024.0 - gridSpan) / 2.0
+            for row in 0..<3 {
+                for col in 0..<3 {
+                    let origin = pt(
+                        gridStart + CGFloat(col) * (tileSize + tileGap),
+                        gridStart + CGFloat(row) * (tileSize + tileGap)
+                    )
+                    let rect = CGRect(x: origin.x, y: origin.y, width: tileSize * scale, height: tileSize * scale)
+                    let tilePath = CGPath(
+                        roundedRect: rect,
+                        cornerWidth: tileRadius * scale,
+                        cornerHeight: tileRadius * scale,
+                        transform: nil
+                    )
+                    ctx.addPath(tilePath)
+                    ctx.fillPath()
+                }
+            }
             ctx.restoreGState()
 
             // Solid guard rim around the magnifier to cleanly separate it from the background "A"
@@ -271,8 +329,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onStatusBarIconChanged = { [weak self] in self?.updateStatusItemUI() }
             settings = controller
         }
-        // Present and activate synchronously inside the user-initiated event cycle before hiding
-        // the non-activating panel so WindowServer does not hand focus back to the prior app.
+        // Mark hide reason before presenting Settings because `makeKeyAndOrderFront` synchronously
+        // triggers `launcher.windowDidResignKey`; presenting first keeps WindowServer activation reliable.
+        launcher.prepareHide(reason: .launchedApplication)
         settings?.present()
         launcher.hide(reason: .launchedApplication)
     }

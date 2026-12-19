@@ -43,6 +43,30 @@ public enum SearchEngine {
         normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
+    /// Splits raw names on punctuation, whitespace, and camelCase boundaries (e.g. `WeChat` -> `["we", "chat"]`).
+    static func words(inRaw raw: String) -> [String] {
+        var result: [String] = []
+        for token in raw.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            var start = token.startIndex
+            var index = token.startIndex
+            while index < token.endIndex {
+                let next = token.index(after: index)
+                if index > start, token[index].isUppercase {
+                    let prev = token[token.index(before: index)]
+                    if !prev.isUppercase || (next < token.endIndex && token[next].isLowercase) {
+                        let part = normalize(String(token[start..<index]))
+                        if !part.isEmpty { result.append(part) }
+                        start = index
+                    }
+                }
+                index = next
+            }
+            let tail = normalize(String(token[start..<token.endIndex]))
+            if !tail.isEmpty { result.append(tail) }
+        }
+        return result
+    }
+
     private static func match(
         _ query: String,
         compactQuery: String,
@@ -55,10 +79,13 @@ public enum SearchEngine {
         if entry.normalizedDisplayName.hasPrefix(query) || entry.normalizedFileName.hasPrefix(query) {
             return .namePrefix
         }
-        if entry.pinyinInitials.hasPrefix(compactQuery) || entry.englishInitials.hasPrefix(compactQuery) {
+        if entry.pinyinInitials.hasPrefix(compactQuery)
+            || entry.englishInitials.hasPrefix(compactQuery)
+            || entry.alternatePinyinInitials.contains(where: { $0.hasPrefix(compactQuery) }) {
             return .initials
         }
-        if entry.pinyinFull.hasPrefix(compactQuery) {
+        if entry.pinyinFull.hasPrefix(compactQuery)
+            || entry.alternatePinyinFulls.contains(where: { $0.hasPrefix(compactQuery) }) {
             return .fullPinyin
         }
         if matchesWordBoundary(query: query, queryWords: queryWords, entryWords: entry.displayWords)
@@ -67,12 +94,16 @@ public enum SearchEngine {
         }
         if entry.normalizedDisplayName.contains(query)
             || entry.normalizedFileName.contains(query)
-            || entry.pinyinFull.contains(compactQuery) {
+            || entry.compactFileName.contains(compactQuery)
+            || entry.pinyinFull.contains(compactQuery)
+            || entry.alternatePinyinFulls.contains(where: { $0.contains(compactQuery) }) {
             return .substring
         }
         if isSubsequence(query, of: entry.normalizedDisplayName)
             || isSubsequence(query, of: entry.normalizedFileName)
-            || isSubsequence(compactQuery, of: entry.pinyinFull) {
+            || isSubsequence(compactQuery, of: entry.compactFileName)
+            || isSubsequence(compactQuery, of: entry.pinyinFull)
+            || entry.alternatePinyinFulls.contains(where: { isSubsequence(compactQuery, of: $0) }) {
             return .subsequence
         }
         return nil

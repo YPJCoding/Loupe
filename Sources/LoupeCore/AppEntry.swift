@@ -10,6 +10,9 @@ public struct AppEntry: Equatable, Hashable, Sendable {
     public let englishInitials: String
     public let normalizedDisplayName: String
     public let normalizedFileName: String
+    let alternatePinyinFulls: [String]
+    let alternatePinyinInitials: [String]
+    let compactFileName: String
     let displayWords: [String]
     let fileWords: [String]
 
@@ -22,6 +25,8 @@ public struct AppEntry: Equatable, Hashable, Sendable {
         let displayAnalysis = PinyinHelper.analyze(displayName)
         pinyinFull = displayAnalysis.full
         pinyinInitials = displayAnalysis.initials
+        alternatePinyinFulls = displayAnalysis.alternateFulls
+        alternatePinyinInitials = displayAnalysis.alternateInitials
         englishInitials = fileName == displayName
             ? displayAnalysis.initials
             : PinyinHelper.initials(fileName)
@@ -30,8 +35,9 @@ public struct AppEntry: Equatable, Hashable, Sendable {
         let normalizedFile = fileName == displayName ? normalizedDisplay : SearchEngine.normalize(fileName)
         normalizedDisplayName = normalizedDisplay
         normalizedFileName = normalizedFile
-        displayWords = SearchEngine.words(in: normalizedDisplay)
-        fileWords = fileName == displayName ? displayWords : SearchEngine.words(in: normalizedFile)
+        compactFileName = normalizedFile.filter { !$0.isWhitespace }
+        displayWords = SearchEngine.words(inRaw: displayName)
+        fileWords = fileName == displayName ? displayWords : SearchEngine.words(inRaw: fileName)
     }
 
     public static func == (lhs: AppEntry, rhs: AppEntry) -> Bool {

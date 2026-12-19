@@ -13,7 +13,7 @@ public struct LauncherPosition: Equatable, Codable, Sendable {
     }
 
     public init(topCenter: CGPoint, in visibleFrame: CGRect) {
-        let frame = visibleFrame.standardized
+        let frame = Self.safeFrame(visibleFrame)
         self.init(
             centerXRatio: frame.width > 0 ? (topCenter.x - frame.minX) / frame.width : 0.5,
             topYRatio: frame.height > 0 ? (frame.maxY - topCenter.y) / frame.height : 0.20
@@ -21,7 +21,7 @@ public struct LauncherPosition: Equatable, Codable, Sendable {
     }
 
     public func topCenter(in visibleFrame: CGRect) -> CGPoint {
-        let frame = visibleFrame.standardized
+        let frame = Self.safeFrame(visibleFrame)
         return CGPoint(
             x: frame.minX + frame.width * centerXRatio,
             y: frame.maxY - frame.height * topYRatio
@@ -44,7 +44,7 @@ public struct LauncherPosition: Equatable, Codable, Sendable {
         _ proposed: CGPoint, in visibleFrame: CGRect, barWidth: CGFloat, minimumHeight: CGFloat,
         snap: Bool = false
     ) -> Placement {
-        let frame = visibleFrame.standardized
+        let frame = Self.safeFrame(visibleFrame)
         let safeWidth = barWidth.isFinite ? max(0, barWidth) : 0
         let safeMinHeight = minimumHeight.isFinite ? max(0, minimumHeight) : 0
         let defaultTopCenter = defaultPosition.topCenter(in: frame)
@@ -66,5 +66,16 @@ public struct LauncherPosition: Equatable, Codable, Sendable {
             snappedHorizontally: horizontal,
             snappedVertically: vertical
         )
+    }
+
+    private static func safeFrame(_ rect: CGRect) -> CGRect {
+        guard !rect.isNull, !rect.isInfinite else { return .zero }
+        let standardized = rect.standardized
+        guard standardized.minX.isFinite, standardized.minY.isFinite,
+              standardized.maxX.isFinite, standardized.maxY.isFinite,
+              standardized.width.isFinite, standardized.height.isFinite else {
+            return .zero
+        }
+        return standardized
     }
 }

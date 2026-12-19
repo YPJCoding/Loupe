@@ -7,7 +7,13 @@ struct LoginItemError: LocalizedError {
 
     var errorDescription: String? {
         let nsError = underlying as NSError
-        if nsError.code == 1 || nsError.localizedDescription.localizedCaseInsensitiveContains("not permitted") {
+        let isPermissionDomain = nsError.domain == NSPOSIXErrorDomain
+            || nsError.domain == NSOSStatusErrorDomain
+            || nsError.domain == "SMAppServiceErrorDomain"
+            || nsError.domain.localizedCaseInsensitiveContains("ServiceManagement")
+        if (isPermissionDomain && nsError.code == Int(EPERM))
+            || nsError.localizedDescription.localizedCaseInsensitiveContains("not permitted")
+            || nsError.localizedDescription.contains("不允许") {
             return L10n.LoginItem.permissionDenied()
         }
         return underlying.localizedDescription

@@ -68,10 +68,17 @@ final class HotKeyManager {
     }
 
     private func removeHandler() {
-        if let handler { RemoveEventHandler(handler) }
-        handler = nil
-        callbackBox?.release()
-        callbackBox = nil
+        if let handler {
+            let status = RemoveEventHandler(handler)
+            self.handler = nil
+            if status == noErr {
+                callbackBox?.release()
+            }
+            callbackBox = nil
+        } else {
+            callbackBox?.release()
+            callbackBox = nil
+        }
     }
 
     private func installHandlerIfNeeded() throws {

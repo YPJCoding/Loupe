@@ -33,6 +33,8 @@ struct AppPreferencesTests {
                 "/Applications/Zero.app": 0,
                 "/Applications/BadString.app": "oops",
                 "/Applications/BoolValue.app": true,
+                "/Applications/Overflow.app": Double.greatestFiniteMagnitude,
+                "/Applications/Inf.app": Double.infinity,
                 "": 99
             ] as [String: Any],
             forKey: "launchCounts"
