@@ -102,7 +102,7 @@ else
                 --width 512 \
                 --height 512 \
                 --scale 2 \
-                --design-generation 26 >/dev/null
+                --design-generation 27 >/dev/null
             RENDERED_ICON="$ICON_OUT_DIR/AppIcon.icns"
             swift "$ICON_RENDERER" "$ICON_OUT_DIR/master.png" "$RENDERED_ICON"
         fi

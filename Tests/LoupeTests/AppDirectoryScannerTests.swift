@@ -3,11 +3,17 @@ import LoupeCore
 import Testing
 
 struct AppDirectoryScannerTests {
-    private func makeBundle(at url: URL) throws {
+    private func makeBundle(at url: URL, bundleIdentifier: String? = nil) throws {
         let contents = url.appending(path: "Contents", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
         let plist = contents.appending(path: "Info.plist")
-        try "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>"
+        let body: String
+        if let bundleIdentifier {
+            body = "<key>CFBundleIdentifier</key><string>\(bundleIdentifier)</string>"
+        } else {
+            body = ""
+        }
+        try "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\(body)</dict></plist>"
             .write(to: plist, atomically: true, encoding: .utf8)
     }
 
@@ -80,5 +86,38 @@ struct AppDirectoryScannerTests {
         let second = AppDirectoryScanner.refreshRoot(missingRoot.path, previous: first.index, force: false)
         #expect(second.changed == true)
         #expect(second.index.entries.values.map(\.fileName) == ["LateApp"])
+    }
+
+    @Test func excludesSelfByBundleIdentifierAndBundleURL() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appending(path: "LoupeSelfExclude-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? fm.removeItem(at: tempRoot) }
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+
+        let selfByID = tempRoot.appending(path: "Loupe.app", directoryHint: .isDirectory)
+        try makeBundle(at: selfByID, bundleIdentifier: "io.github.ypjcoding.loupe")
+        let selfByPath = tempRoot.appending(path: "LoupeDev.app", directoryHint: .isDirectory)
+        try makeBundle(at: selfByPath)
+        let otherApp = tempRoot.appending(path: "Safari.app", directoryHint: .isDirectory)
+        try makeBundle(at: otherApp, bundleIdentifier: "com.apple.Safari")
+
+        let result = AppDirectoryScanner.refreshRoot(
+            tempRoot.path,
+            previous: nil,
+            force: false,
+            excludedBundleIDs: ["io.github.ypjcoding.loupe"],
+            excludedBundleURLs: [selfByPath]
+        )
+        let names = result.index.entries.values.map(\.fileName)
+        #expect(names == ["Safari"])
+
+        // Changing exclusion parameters invalidates the cached index even when files are untouched.
+        let unfiltered = AppDirectoryScanner.refreshRoot(
+            tempRoot.path,
+            previous: result.index,
+            force: false
+        )
+        #expect(unfiltered.changed == true)
+        #expect(Set(unfiltered.index.entries.values.map(\.fileName)) == ["Loupe", "LoupeDev", "Safari"])
     }
 }

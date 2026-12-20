@@ -5,13 +5,21 @@ public struct AppIndexRoot: Sendable {
     private(set) var infoPlistStamps: [String: Date?] = [:]
     private(set) var canonicalKeys: [String: String] = [:]
     private(set) var preferredLanguages: [String] = Locale.preferredLanguages
+    private(set) var excludedBundleIDs: Set<String> = []
+    private(set) var excludedCanonicalKeys: Set<String> = []
     public private(set) var hadReadError = false
     public private(set) var entries: [String: AppEntry] = [:]
 
     public init() {}
 
-    func isUpToDate() -> Bool {
-        guard !hadReadError, preferredLanguages == Locale.preferredLanguages else { return false }
+    func isUpToDate(
+        excludedBundleIDs: Set<String> = [],
+        excludedCanonicalKeys: Set<String> = []
+    ) -> Bool {
+        guard !hadReadError,
+              preferredLanguages == Locale.preferredLanguages,
+              self.excludedBundleIDs == excludedBundleIDs,
+              self.excludedCanonicalKeys == excludedCanonicalKeys else { return false }
         guard directoryStamps.allSatisfy({
             guard let expected = $0.value, let current = Self.modifiedDate(atPath: $0.key) else { return false }
             return current == expected
@@ -25,8 +33,12 @@ public struct AppIndexRoot: Sendable {
     mutating func scan(
         rootPath: String,
         maxDepth: Int = 2,
-        previous: [String: AppEntry] = [:]
+        previous: [String: AppEntry] = [:],
+        excludedBundleIDs: Set<String> = [],
+        excludedCanonicalKeys: Set<String> = []
     ) {
+        self.excludedBundleIDs = excludedBundleIDs
+        self.excludedCanonicalKeys = excludedCanonicalKeys
         var visitedDirectories: Set<String> = []
         var seenCanonicalApps: Set<String> = []
         let rootURL = URL(filePath: rootPath, directoryHint: .isDirectory)
@@ -136,6 +148,16 @@ public struct AppIndexRoot: Sendable {
                 let stampPath = hasInfoPlist ? infoPlistPath : target.path
                 infoPlistStamps[stampPath] = Self.modifiedDate(atPath: stampPath)
 
+                if excludedCanonicalKeys.contains(canonicalAppKey) {
+                    continue
+                }
+                if !excludedBundleIDs.isEmpty,
+                   hasInfoPlist,
+                   let bundleID = Self.bundleIdentifier(atInfoPlistPath: infoPlistPath),
+                   excludedBundleIDs.contains(bundleID) {
+                    continue
+                }
+
                 // Keep symlink entry URL stable across versioned symlink targets (e.g. Homebrew Cask).
                 let entryURL = (isSymlink && child.pathExtension.lowercased() == "app")
                     ? child.standardizedFileURL
@@ -175,19 +197,48 @@ public struct AppIndexRoot: Sendable {
     private static func modifiedDate(atPath path: String) -> Date? {
         try? URL(filePath: path).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
+
+    private static func bundleIdentifier(atInfoPlistPath path: String) -> String? {
+        guard let dict = NSDictionary(contentsOfFile: path) else { return nil }
+        return dict["CFBundleIdentifier"] as? String
+    }
+
+    static func canonicalKeys(forBundleURLs urls: Set<URL>) -> Set<String> {
+        var keys: Set<String> = []
+        for url in urls {
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            let caseSensitive = ScanDirectory.volumeIsCaseSensitive(for: resolved)
+            keys.insert(ScanDirectory.equivalenceKey(forResolvedPath: resolved.path, caseSensitive: caseSensitive))
+        }
+        return keys
+    }
 }
 
 public enum AppDirectoryScanner {
     public static func refreshRoot(
         _ rootPath: String,
         previous: AppIndexRoot?,
-        force: Bool
+        force: Bool,
+        excludedBundleIDs: Set<String> = [],
+        excludedBundleURLs: Set<URL> = []
     ) -> (index: AppIndexRoot, changed: Bool) {
-        if !force, let previous, previous.isUpToDate() {
+        let excludedCanonicalKeys = AppIndexRoot.canonicalKeys(forBundleURLs: excludedBundleURLs)
+        if !force,
+           let previous,
+           previous.isUpToDate(
+               excludedBundleIDs: excludedBundleIDs,
+               excludedCanonicalKeys: excludedCanonicalKeys
+           ) {
             return (previous, false)
         }
         var fresh = AppIndexRoot()
-        fresh.scan(rootPath: rootPath, maxDepth: 2, previous: previous?.entries ?? [:])
+        fresh.scan(
+            rootPath: rootPath,
+            maxDepth: 2,
+            previous: previous?.entries ?? [:],
+            excludedBundleIDs: excludedBundleIDs,
+            excludedCanonicalKeys: excludedCanonicalKeys
+        )
         return (fresh, true)
     }
 

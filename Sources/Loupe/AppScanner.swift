@@ -41,6 +41,9 @@ final class AppScanner {
         generation &+= 1
         let currentGeneration = generation
         let previousSnapshot = index
+        let excludedBundleIDs: Set<String> = Bundle.main.bundleIdentifier.map { [$0] } ?? []
+        let mainBundleURL = Bundle.main.bundleURL
+        let excludedBundleURLs: Set<URL> = mainBundleURL.pathExtension.lowercased() == "app" ? [mainBundleURL] : []
 
         activeTask = Task.detached(priority: .utility) { [weak self] in
             var updated = previousSnapshot
@@ -50,7 +53,13 @@ final class AppScanner {
                 for root in roots {
                     let old = previousSnapshot[root]
                     group.addTask {
-                        let result = AppDirectoryScanner.refreshRoot(root, previous: old, force: force)
+                        let result = AppDirectoryScanner.refreshRoot(
+                            root,
+                            previous: old,
+                            force: force,
+                            excludedBundleIDs: excludedBundleIDs,
+                            excludedBundleURLs: excludedBundleURLs
+                        )
                         return (root, result.index, result.changed)
                     }
                 }
