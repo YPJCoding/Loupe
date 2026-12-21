@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- **Clipboard History (opt-in)**:
+  - Stores up to 200 text and image records locally in SQLite (WAL mode, `0700`/`0600` permissions, excluded from Time Machine backups) with pinned items exempt from eviction.
+  - Strictly skips file references, password/concealed/transient pasteboard markers, and secure text input (`IsSecureEventInputEnabled()`).
+  - Supports fuzzy & Chinese Pinyin search, HEX color swatches (`#RGB` / `#RRGGBB` / `#RRGGBBAA`), pin (`⌘⇧P`), delete (`⌘⇧⌫`), and centered Liquid Glass image preview (`Space` on empty query without stealing focus).
+  - `Return` pastes plain text directly into the frontmost app when Accessibility permission is granted (silently falling back to copy-only without permission); `⇧Return` or context menu pastes original rich formatting when available. Re-used history items automatically bubble back to the top of their section.
+  - Turning off Clipboard History stops polling, unregisters its global hotkey, and permanently wipes all stored records and images after confirmation.
+- **Native 3-Tab Settings Window**: Rebuilt Settings with SwiftUI `Form(.grouped)` inside a fixed-size native Preferences toolbar (`General` / `Clipboard` / `About`) and a borderless native `NSTableView` for Search Folders.
+- **Unified Shortcut Recording**: Replaced fixed launcher shortcut presets with the same custom shortcut recorder used by Clipboard History, preserving 3-layer conflict detection (internal, system symbolic hotkeys, and external apps) and seamless migration from legacy `hotKeyPreset` preferences.
+
+### Changed
+- Excluded Loupe itself from application search results.
+- Rendered the fallback `.icns` icon with `--design-generation 27` in `App/build.sh`.
+- Simplified the menu bar dropdown back to `Open`, `Settings`, and `Quit`.
+
 ## [1.1.0] - 2026-12-19
 
 ### Changed

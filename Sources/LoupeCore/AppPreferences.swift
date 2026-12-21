@@ -11,14 +11,60 @@ public final class AppPreferences {
         static let launchCounts = "launchCounts"
         static let centerXRatio = "centerXRatio"
         static let topYRatio = "topYRatio"
+        static let clipboardEnabled = "clipboardEnabled"
+        static let clipboardHotKey = "clipboardHotKey"
+        static let clipboardHotKeyCleared = "clipboardHotKeyCleared"
+        static let launcherHotKey = "launcherHotKey"
+        static let launcherHotKeyCleared = "launcherHotKeyCleared"
     }
 
     private let defaults: UserDefaults
     private var cachedScanDirectories: [String] = []
 
-    public var hotKeyPreset: HotKeyPreset {
-        get { defaults.string(forKey: Key.hotKeyPreset).flatMap(HotKeyPreset.init(rawValue:)) ?? .defaultPreset }
-        set { defaults.set(newValue.rawValue, forKey: Key.hotKeyPreset) }
+    /// Custom launcher (app search) hot key, symmetric to ``clipboardHotKey``. Defaults to
+    /// `⌥Space` when never configured; `nil` after the user explicitly clears it (distinct
+    /// from "unset").
+    ///
+    /// Migration: when `"launcherHotKey"` was never stored and the shortcut was not explicitly
+    /// cleared, the legacy `"hotKeyPreset"` string is mapped onto the equivalent binding
+    /// (`commandSpace`/`cmdSpace` → `⌘Space`, `optionSpace`/`optSpace` → `⌥Space`,
+    /// `controlSpace`/`ctrlSpace` → `⌃Space`, `optReturn` → `⌥Return`); anything else falls
+    /// back to ``HotKeyBinding/defaultLauncher``.
+    public var launcherHotKey: HotKeyBinding? {
+        get {
+            if defaults.bool(forKey: Key.launcherHotKeyCleared) { return nil }
+            if let data = defaults.data(forKey: Key.launcherHotKey),
+               let binding = try? JSONDecoder().decode(HotKeyBinding.self, from: data) {
+                return binding
+            }
+            return Self.migratedLauncherHotKey(fromLegacyPreset: defaults.string(forKey: Key.hotKeyPreset))
+                ?? .defaultLauncher
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.launcherHotKey)
+                defaults.set(false, forKey: Key.launcherHotKeyCleared)
+            } else {
+                defaults.removeObject(forKey: Key.launcherHotKey)
+                defaults.set(true, forKey: Key.launcherHotKeyCleared)
+            }
+        }
+    }
+
+    /// Maps a legacy `hotKeyPreset` raw value onto its equivalent binding.
+    static func migratedLauncherHotKey(fromLegacyPreset rawValue: String?) -> HotKeyBinding? {
+        switch rawValue {
+        case "commandSpace", "cmdSpace":
+            HotKeyBinding(keyCode: HotKeyBinding.spaceKeyCode, carbonModifiers: HotKeyModifiers.command)
+        case "optionSpace", "optSpace":
+            .defaultLauncher
+        case "controlSpace", "ctrlSpace":
+            HotKeyBinding(keyCode: HotKeyBinding.spaceKeyCode, carbonModifiers: HotKeyModifiers.control)
+        case "optReturn", "optionReturn":
+            HotKeyBinding(keyCode: HotKeyBinding.returnKeyCode, carbonModifiers: HotKeyModifiers.option)
+        default:
+            nil
+        }
     }
 
     public var switchToEnglishOnOpen: Bool {
@@ -56,15 +102,47 @@ public final class AppPreferences {
         didSet { defaults.set(launchCounts, forKey: Key.launchCounts) }
     }
 
+    // MARK: - Clipboard preferences
+
+    /// Master switch. Default `false` (feature off until explicitly enabled).
+    public var clipboardEnabled: Bool {
+        get { defaults.bool(forKey: Key.clipboardEnabled) }
+        set { defaults.set(newValue, forKey: Key.clipboardEnabled) }
+    }
+
+    /// Custom clipboard hot key. Defaults to `⇧⌘V` when never configured; `nil` after the
+    /// user explicitly clears it (distinct from "unset").
+    public var clipboardHotKey: HotKeyBinding? {
+        get {
+            if defaults.bool(forKey: Key.clipboardHotKeyCleared) { return nil }
+            guard let data = defaults.data(forKey: Key.clipboardHotKey),
+                  let binding = try? JSONDecoder().decode(HotKeyBinding.self, from: data) else {
+                return .defaultClipboard
+            }
+            return binding
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.clipboardHotKey)
+                defaults.set(false, forKey: Key.clipboardHotKeyCleared)
+            } else {
+                defaults.removeObject(forKey: Key.clipboardHotKey)
+                defaults.set(true, forKey: Key.clipboardHotKeyCleared)
+            }
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
-            Key.hotKeyPreset: HotKeyPreset.defaultPreset.rawValue,
+            Key.launcherHotKeyCleared: false,
             Key.switchToEnglishOnOpen: true,
             Key.showStatusBarIcon: true,
             Key.scanDirectories: ScanDirectory.defaults,
             Key.centerXRatio: Double(LauncherPosition.defaultPosition.centerXRatio),
-            Key.topYRatio: Double(LauncherPosition.defaultPosition.topYRatio)
+            Key.topYRatio: Double(LauncherPosition.defaultPosition.topYRatio),
+            Key.clipboardEnabled: false,
+            Key.clipboardHotKeyCleared: false
         ])
         launchCounts = Self.loadSanitizedLaunchCounts(from: defaults)
         if let stored = defaults.stringArray(forKey: Key.scanDirectories) {

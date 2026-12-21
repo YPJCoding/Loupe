@@ -132,14 +132,32 @@ final class ResultsTableView: NSTableView {
     override var acceptsFirstResponder: Bool { false }
 }
 
+/// Cell views that react to row selection (launcher rows and clipboard rows alike).
+@MainActor
+protocol ResultCellSelectable: AnyObject {
+    func setSelected(_ selected: Bool)
+}
+
 @MainActor
 final class ResultRowView: NSTableRowView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("launcherResultRow")
 
+    /// Draws a `1 / scale` hairline at the bottom edge, indented by `12pt`.
+    /// Used by the clipboard list to separate the last pinned row from the regular region
+    /// without inserting a height-consuming section header row.
+    var showsBottomDivider = false {
+        didSet {
+            guard showsBottomDivider != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    override var isFlipped: Bool { true }
+
     override var isSelected: Bool {
         didSet {
             guard numberOfColumns > 0 else { return }
-            (view(atColumn: 0) as? AppResultCell)?.setSelected(isSelected)
+            (view(atColumn: 0) as? ResultCellSelectable)?.setSelected(isSelected)
         }
     }
 
@@ -151,10 +169,178 @@ final class ResultRowView: NSTableRowView {
         let highlight = bounds.insetBy(dx: 2, dy: 2)
         NSBezierPath(roundedRect: highlight, xRadius: 12, yRadius: 12).fill()
     }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsBottomDivider, let context = NSGraphicsContext.current?.cgContext else { return }
+        let scale = max(1, window?.backingScaleFactor ?? 2)
+        let thickness = 1 / scale
+        // Symmetric 12pt inset on both sides: row width - 12 (leading) - 12 (trailing).
+        let rect = NSRect(
+            x: bounds.minX + 12,
+            y: bounds.maxY - thickness,
+            width: max(0, bounds.width - 24),
+            height: thickness
+        )
+        context.setFillColor(NSColor.separatorColor.cgColor)
+        context.fill(rect)
+    }
+}
+
+// MARK: - Shared row content
+
+/// The shared row body every result list is built from (app search, calculator, clipboard).
+///
+/// It locks the one geometry every list must agree on, so the text of any row starts at the
+/// exact same X:
+/// - a `12pt` outer margin on both the leading and the trailing side;
+/// - a fixed `32 × 32pt` leading slot holding the app icon / calculator glyph / clipboard source
+///   icon / HEX swatch / image thumbnail, all pinned to the slot's left edge;
+/// - `12pt` between the leading slot and the two-line text block.
+///
+/// Cells only supply views for the two slots and text for the title / subtitle; they never
+/// declare row layout constraints themselves.
+@MainActor
+final class LauncherRowContentView: NSView {
+    enum Metrics {
+        static let horizontalMargin: CGFloat = 12
+        static let leadingSlotSide: CGFloat = 32
+        static let leadingSlotSpacing: CGFloat = 12
+    }
+
+    /// Default title font shared by the app-search and calculator rows.
+    static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium)
+
+    /// The title label (handed to `NSTableCellView.textField` by the owning cell).
+    let titleField = NSTextField(labelWithString: "")
+
+    private let leadingSlot = NSView()
+    private let subtitleField = NSTextField(labelWithString: "")
+    private let subtitleSuffixField = NSTextField(labelWithString: "")
+    private let subtitleRow = NSStackView()
+    private let textStack = NSStackView()
+    private let trailingSlot = NSView()
+
+    private var leadingView: NSView?
+    private var trailingView: NSView?
+    private var textToTrailingSlot: NSLayoutConstraint!
+
+    init() {
+        super.init(frame: .zero)
+
+        titleField.font = LauncherRowContentView.titleFont
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.maximumNumberOfLines = 1
+        titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        subtitleField.font = .systemFont(ofSize: 11.5)
+        subtitleField.textColor = .secondaryLabelColor
+        subtitleField.lineBreakMode = .byTruncatingTail
+        subtitleField.maximumNumberOfLines = 1
+        subtitleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        // The suffix (`· Return to copy`) stays readable: it never truncates.
+        subtitleSuffixField.font = .systemFont(ofSize: 11.5)
+        subtitleSuffixField.textColor = .secondaryLabelColor
+        subtitleSuffixField.setContentHuggingPriority(.required, for: .horizontal)
+        subtitleSuffixField.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        subtitleRow.orientation = .horizontal
+        subtitleRow.alignment = .centerY
+        subtitleRow.spacing = 4
+        subtitleRow.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        subtitleRow.addArrangedSubview(subtitleField)
+        subtitleRow.addArrangedSubview(subtitleSuffixField)
+
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 1
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textStack.addArrangedSubview(titleField)
+        textStack.addArrangedSubview(subtitleRow)
+
+        trailingSlot.setContentHuggingPriority(.required, for: .horizontal)
+        trailingSlot.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for view in [leadingSlot, textStack, trailingSlot] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+
+        textToTrailingSlot = textStack.trailingAnchor.constraint(
+            lessThanOrEqualTo: trailingSlot.leadingAnchor,
+            constant: -Metrics.leadingSlotSpacing
+        )
+        NSLayoutConstraint.activate([
+            leadingSlot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.horizontalMargin),
+            leadingSlot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            leadingSlot.widthAnchor.constraint(equalToConstant: Metrics.leadingSlotSide),
+            leadingSlot.heightAnchor.constraint(equalToConstant: Metrics.leadingSlotSide),
+            textStack.leadingAnchor.constraint(equalTo: leadingSlot.trailingAnchor, constant: Metrics.leadingSlotSpacing),
+            textStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Metrics.horizontalMargin),
+            trailingSlot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.horizontalMargin),
+            trailingSlot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            trailingSlot.heightAnchor.constraint(lessThanOrEqualTo: heightAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // MARK: Slots
+
+    /// Installs `view` inside the fixed `32 × 32pt` leading slot, pinned to its edges.
+    func setLeadingView(_ view: NSView?) {
+        guard leadingView !== view else { return }
+        leadingView?.removeFromSuperview()
+        leadingView = view
+        guard let view else { return }
+        pin(view, in: leadingSlot)
+    }
+
+    /// Installs `view` as the trailing cluster, right-aligned at the `12pt` margin.
+    func setTrailingView(_ view: NSView?) {
+        guard trailingView !== view else { return }
+        trailingView?.removeFromSuperview()
+        trailingView = view
+        textToTrailingSlot.isActive = view != nil
+        guard let view else { return }
+        pin(view, in: trailingSlot)
+    }
+
+    // MARK: Content
+
+    /// Updates the two-line text block. `subtitleSuffix` is appended to the subtitle line and is
+    /// never truncated (used for `· Return to copy` on calculator rows).
+    func configure(
+        title: String,
+        subtitle: String?,
+        subtitleSuffix: String? = nil,
+        titleFont: NSFont = LauncherRowContentView.titleFont
+    ) {
+        titleField.font = titleFont
+        titleField.stringValue = title
+        subtitleField.stringValue = subtitle ?? ""
+        subtitleField.isHidden = subtitle == nil
+        subtitleSuffixField.stringValue = subtitleSuffix ?? ""
+        subtitleSuffixField.isHidden = subtitleSuffix == nil
+        subtitleRow.isHidden = subtitle == nil && subtitleSuffix == nil
+    }
+
+    private func pin(_ view: NSView, in slot: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        slot.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: slot.topAnchor),
+            view.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: slot.trailingAnchor)
+        ])
+    }
 }
 
 @MainActor
-final class AppResultCell: NSTableCellView {
+final class AppResultCell: NSTableCellView, ResultCellSelectable {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("launcherResult")
 
     static let calculatorIcon: NSImage? = {
@@ -171,61 +357,32 @@ final class AppResultCell: NSTableCellView {
             .withSymbolConfiguration(configuration)
     }()
 
+    private let content = LauncherRowContentView()
     private let icon = NSImageView()
-    private let name = NSTextField(labelWithString: "")
-    private let secondary = NSTextField(labelWithString: "")
-    private let secondarySuffix = NSTextField(labelWithString: "")
-    private let secondaryRow = NSStackView()
     private let shortcut = NSImageView()
     var representedPath: String?
 
     init() {
         super.init(frame: .zero)
         imageView = icon
-        textField = name
+        textField = content.titleField
         icon.imageScaling = .scaleProportionallyUpOrDown
-        name.font = .systemFont(ofSize: 15, weight: .medium)
-        name.lineBreakMode = .byTruncatingTail
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        secondary.font = .systemFont(ofSize: 11.5)
-        secondary.textColor = .secondaryLabelColor
-        secondary.lineBreakMode = .byTruncatingTail
-        secondary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        secondarySuffix.font = .systemFont(ofSize: 11.5)
-        secondarySuffix.textColor = .secondaryLabelColor
-        secondarySuffix.setContentCompressionResistancePriority(.required, for: .horizontal)
-        secondarySuffix.setContentHuggingPriority(.required, for: .horizontal)
-        secondaryRow.orientation = .horizontal
-        secondaryRow.alignment = .centerY
-        secondaryRow.spacing = 4
-        secondaryRow.addArrangedSubview(secondary)
-        secondaryRow.addArrangedSubview(secondarySuffix)
-        secondaryRow.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shortcut.image = NSImage(systemSymbolName: "return", accessibilityDescription: L10n.Launcher.returnKeyAccessibility())?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
         shortcut.contentTintColor = .secondaryLabelColor
+        shortcut.translatesAutoresizingMaskIntoConstraints = false
+        shortcut.widthAnchor.constraint(equalToConstant: 16).isActive = true
 
-        let labels = NSStackView(views: [name, secondaryRow])
-        labels.orientation = .vertical
-        labels.alignment = .leading
-        labels.spacing = 1
-        labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [icon, labels, shortcut] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 32),
-            icon.heightAnchor.constraint(equalToConstant: 32),
-            labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
-            labels.centerYAnchor.constraint(equalTo: centerYAnchor),
-            labels.trailingAnchor.constraint(lessThanOrEqualTo: shortcut.leadingAnchor, constant: -12),
-            shortcut.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            shortcut.centerYAnchor.constraint(equalTo: centerYAnchor),
-            shortcut.widthAnchor.constraint(equalToConstant: 16)
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
+        content.setLeadingView(icon)
+        content.setTrailingView(shortcut)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -239,12 +396,7 @@ final class AppResultCell: NSTableCellView {
     ) {
         self.representedPath = representedPath
         self.icon.image = icon
-        name.stringValue = title
-        secondary.stringValue = subtitle ?? ""
-        secondary.isHidden = subtitle == nil
-        secondarySuffix.stringValue = subtitleSuffix ?? ""
-        secondarySuffix.isHidden = subtitleSuffix == nil
-        secondaryRow.isHidden = subtitle == nil && subtitleSuffix == nil
+        content.configure(title: title, subtitle: subtitle, subtitleSuffix: subtitleSuffix)
     }
 
     func updateIcon(_ image: NSImage, forPath path: String) {

@@ -11,13 +11,14 @@ A lightweight, fast, zero-dependency native macOS application launcher built wit
 - **Native Liquid Glass UI**: Built on `NSGlassEffectView` with custom rounded card elevation, adapting seamlessly to Light and Dark appearances with minimal memory footprint.
 - **Fast App Search with Chinese Pinyin**: Matches English names, Chinese names, full Pinyin, Pinyin initials, and multi-word boundaries (e.g. `sz` matches *时钟* (Clock) / *系统设置* (System Settings)), ranked by match quality and launch frequency.
 - **Built-in Scientific Calculator**: Evaluates math expressions inline with high precision — supports arithmetic, parentheses, powers, percentages, factorials, `sqrt`/`sin`/`cos`/`log`, and constants. Press `Return` to copy the result.
+- **Built-in Clipboard History (Opt-in)**: Stores up to 200 text and image records locally with fuzzy & Pinyin search, HEX color swatches, pinning (`⌘⇧P`), deletion (`⌘⇧⌫`), centered Liquid Glass image preview (`Space`), and `Return` to paste plain text directly (`⇧Return` for original rich format). Strictly skips password managers, secure input fields, and file references; turning it off permanently wipes all stored history.
 - **Draggable with Smart Alignment Guides**: Drag the search bar anywhere on screen with center/edge snap guides and automatic relative position memory across displays.
 - **Thoughtful Productivity Details**:
-  - Single global shortcut to toggle visibility (`⌘ Space` / `⌥ Space` / `⌃ Space`) with live system conflict detection;
+  - Custom recordable global shortcuts for both App Search (default `⌥ Space`) and Clipboard History (default `⇧⌘V`) with live system & app conflict detection;
   - Automatic English & Simplified Chinese UI following your macOS system language;
-  - Optional automatic switch to English input when opened, restoring your previous input source when dismissed;
+  - Optional automatic switch to English input when opening App Search (automatically skipped in Clipboard mode), restoring your previous input source when dismissed;
   - Hideable menu bar icon (reopen anytime via shortcut, `⌘,`, or relaunching the app);
-  - Custom search folders, symlink & Homebrew Cask support, single-instance guard, and Launch at login.
+  - Native 3-tab Settings window (`General` / `Clipboard` / `About`), custom search folders, symlink & Homebrew Cask support, single-instance guard, and Launch at login.
 
 ## Previews
 
@@ -63,32 +64,36 @@ Common build options:
 make install INSTALL_DIR=/Applications
 
 # Package .zip, .dmg, and SHA256SUMS.txt for GitHub Releases
-make dist VERSION=1.1.0
+make dist VERSION=1.2.0
 
 # Build a Universal Binary (arm64 + x86_64) release package
-make dist VERSION=1.1.0 ARCHS="arm64 x86_64"
+make dist VERSION=1.2.0 ARCHS="arm64 x86_64"
 
 # Sign with a Developer ID certificate (automatically enables Hardened Runtime & timestamp)
-make dist VERSION=1.1.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+make dist VERSION=1.2.0 APP_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 ```
 
 ## Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
-| `⌥ Space` (configurable to `⌘ Space` / `⌃ Space`) | Toggle Loupe visibility |
+| `⌥ Space` (customizable in Settings) | Toggle App Search |
+| `⇧⌘V` (opt-in, customizable in Settings) | Toggle Clipboard History |
 | `↑` / `↓` / `Tab` / `⇧Tab` | Navigate results |
-| `Return` | Launch selected app or copy calculation result |
+| `Return` | Launch app, copy calculation, or paste plain text from Clipboard History |
+| `⇧Return` | Paste original rich format (Clipboard History) |
+| `Space` | Preview selected image (Clipboard History with empty query) |
+| `⌘⇧P` / `⌘⇧⌫` | Pin / Delete selected record (Clipboard History) |
 | `⌘ ,` | Open Settings |
-| `Esc` | Dismiss Loupe |
+| `Esc` | Close image preview or dismiss Loupe |
 
 ## Project Structure
 
 ```text
 ├── App/                 # Info.plist, Liquid Glass icon assets, build & release scripts
 ├── Sources/
-│   ├── LoupeCore/       # Framework-free core (search, Pinyin, calculator, localization, scanner)
-│   └── Loupe/           # AppKit UI, global hotkeys, input source switching, login item
+│   ├── LoupeCore/       # Framework-free core (search, Pinyin, calculator, clipboard policy, localization)
+│   └── Loupe/           # AppKit launcher & clipboard UI, SQLite persistence, SwiftUI Settings, hotkeys
 ├── Tests/LoupeTests/    # Swift Testing unit test suites
 ├── Package.swift
 └── Makefile

@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import LoupeClipboard
 import LoupeCore
 
 @MainActor
@@ -12,7 +13,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = AppPreferences()
     private lazy var scanner = AppScanner(preferences: preferences)
     private let hotKeys = HotKeyManager()
-    private lazy var launcher = LauncherPanel(preferences: preferences)
+    private lazy var clipboardPaths = ClipboardPaths.defaultBaseDirectory()
+    private lazy var clipboardDatabase = ClipboardDatabase(baseDirectory: clipboardPaths)
+    private lazy var clipboardImageStore = ClipboardImageStore(baseDirectory: clipboardPaths)
+    private lazy var clipboard = ClipboardCoordinator(
+        preferences: preferences,
+        repository: clipboardDatabase,
+        imageStore: clipboardImageStore
+    )
+    private lazy var launcher = LauncherPanel(
+        preferences: preferences,
+        clipboardPaths: ClipboardPaths(baseDirectory: clipboardPaths)
+    )
+    private lazy var pasteService = ClipboardPasteService(coordinator: clipboard)
     private var settings: SettingsWindowController?
     private var englishInputSource: EnglishInputSource?
     private var statusItem: NSStatusItem?
@@ -21,21 +34,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isDuplicateInstance = false
     private var instanceLockFD: Int32 = -1
     private var reopenObserver: NSObjectProtocol?
+    private var clipboardRefreshToken: UInt64 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !terminateIfAnotherInstanceIsRunning() else { return }
         observeRemoteReopen()
         configureMainMenu()
+        configureClipboard()
+        configureLauncher()
+        scanner.onUpdate = { [weak self] entries in
+            self?.launcher.setEntries(entries)
+            self?.settings?.updateIndexedAppCount()
+        }
+        hotKeys.onPress = { [weak self] action in self?.handleHotKey(action) }
+        configureStatusMenu()
+        scanner.refresh()
+        applyHotKeys()
+        updateStatusItemUI()
+    }
+
+    /// Registers the launcher shortcut (unless explicitly cleared) plus — only while the
+    /// clipboard master switch is on — the user-recordable clipboard shortcut. With the feature
+    /// off the combination is never registered, staying free for the system and other apps.
+    /// A failure keeps the previous binding and is surfaced in Settings. With no launcher
+    /// shortcut and no menu-bar icon the user can still reopen Loupe.app to show the panel.
+    private func applyHotKeys() {
+        _ = try? hotKeys.applyLauncher(preferences.launcherHotKey)
+        applyClipboardHotKey()
+    }
+
+    /// Keeps the clipboard global hot key in lockstep with the master switch: registered the
+    /// instant the feature is turned on, released (`nil`) the instant it is turned off.
+    private func applyClipboardHotKey() {
+        guard preferences.clipboardEnabled else {
+            try? hotKeys.applyClipboard(nil)
+            return
+        }
+        do {
+            try hotKeys.applyClipboard(preferences.clipboardHotKey)
+        } catch {
+            // Transactional registration kept the previous binding; the Settings tab explains why.
+        }
+    }
+
+    private func configureClipboard() {
+        clipboard.onHistoryChanged = { [weak self] in
+            self?.scheduleClipboardRefresh()
+        }
+        // A wipe reports an empty history directly: reloading from disk would re-create the
+        // empty `clipboard.sqlite` + image folders the wipe has just deleted.
+        clipboard.onHistoryCleared = { [weak self] in
+            self?.publishEmptyClipboardHistory()
+        }
+        clipboard.onError = { [weak self] _ in
+            self?.updateStatusItemUI()
+        }
+        clipboard.applyPreferences()
+    }
+
+    private func configureLauncher() {
         launcher.onLaunch = { [weak self] entry in self?.open(entry) }
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
-        launcher.onDidBecomeKey = { [weak self] in
-            guard let self, self.preferences.switchToEnglishOnOpen else { return }
-            let inputSource = self.englishInputSource ?? {
-                let instance = EnglishInputSource()
-                self.englishInputSource = instance
-                return instance
-            }()
-            inputSource.select()
+        launcher.onDidBecomeKey = { [weak self] mode in
+            self?.applyInputSource(for: mode)
+        }
+        launcher.onModeChanged = { [weak self] mode in
+            self?.applyInputSource(for: mode)
         }
         launcher.onHide = { [weak self] reason in
             guard let self else { return }
@@ -46,14 +110,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.englishInputSource?.discardPendingRestore()
             }
         }
-        scanner.onUpdate = { [weak self] entries in
-            self?.launcher.setEntries(entries)
-            self?.settings?.updateIndexedAppCount()
+        launcher.canRestoreFocusAfterQuickLook = { [weak self] in
+            guard let self else { return true }
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return true }
+            guard let target = self.pasteService.target else {
+                return front == ownPID
+            }
+            return front == target.pid || front == ownPID
         }
-        hotKeys.onPress = { [weak self] in self?.toggleLauncher() }
-        configureStatusMenu()
-        scanner.refresh()
-        _ = try? hotKeys.apply(preferences.hotKeyPreset)
+        // Every paste / copy activation goes through the paste service: write back + record the
+        // ignored change count first, then (when enabled & trusted) deliver ⌘V to the target app.
+        launcher.onClipboardCopy = { [weak self] item, plainTextOnly in
+            self?.pasteService.handlePaste(item: item, plainTextOnly: plainTextOnly)
+        }
+        launcher.onClipboardTogglePin = { [weak self] item in
+            guard let self else { return }
+            let coordinator = self.clipboard
+            Task { await coordinator.setPinned(id: item.id, isPinned: !item.isPinned) }
+        }
+        launcher.onClipboardDelete = { [weak self] item in
+            guard let self else { return }
+            let coordinator = self.clipboard
+            Task { await coordinator.delete(id: item.id) }
+        }
+        launcher.setClipboardAvailability(clipboardAvailability)
+    }
+
+    /// Applies the "switch to English input" preference — but **never** in clipboard mode:
+    /// forcing an ASCII layout would make searching Chinese clipboard records painful.
+    private func applyInputSource(for mode: LauncherPanel.PanelMode) {
+        switch mode {
+        case .clipboard:
+            englishInputSource?.restore()
+        case .applications:
+            guard preferences.switchToEnglishOnOpen else { return }
+            let inputSource = englishInputSource ?? {
+                let instance = EnglishInputSource()
+                englishInputSource = instance
+                return instance
+            }()
+            inputSource.select()
+        }
+    }
+
+    private var clipboardAvailability: LauncherPanel.ClipboardAvailability {
+        switch clipboard.state {
+        case .disabled: .disabled
+        case .recording: .recording
+        }
+    }
+
+    /// Reloads clipboard history off the main thread and pushes it (plus the current
+    /// recording state) into the launcher. Stale loads are dropped by monotonic token.
+    private func scheduleClipboardRefresh() {
+        clipboardRefreshToken &+= 1
+        let token = clipboardRefreshToken
+        let coordinator = clipboard
+        Task { [weak self] in
+            let items = await coordinator.loadHistory()
+            guard let self, token == self.clipboardRefreshToken else { return }
+            self.launcher.setClipboardAvailability(self.clipboardAvailability)
+            self.launcher.setClipboardItems(items)
+            if items.isEmpty {
+                self.launcher.clearThumbnailCache()
+            }
+            self.updateStatusItemUI()
+        }
+    }
+
+    /// Publishes an empty history straight to the launcher after a wipe.
+    ///
+    /// Deliberately does **not** reload from disk: `loadHistory()` would call
+    /// `openIfNeeded()` and re-create an empty `clipboard.sqlite`, `Images/` and
+    /// `Thumbnails/` immediately after the wipe removed them. Bumping the refresh token also
+    /// invalidates any load that was already in flight.
+    private func publishEmptyClipboardHistory() {
+        clipboardRefreshToken &+= 1
+        launcher.setClipboardAvailability(clipboardAvailability)
+        launcher.setClipboardItems([])
+        launcher.clearThumbnailCache()
         updateStatusItemUI()
     }
 
@@ -74,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         englishInputSource?.restore()
         hotKeys.stop()
+        clipboard.shutdown()
     }
 
     private func terminateIfAnotherInstanceIsRunning() -> Bool {
@@ -139,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatusItemUI() {
-        let hasFailure = hotKeys.activePreset == nil
+        let hasFailure = preferences.launcherHotKey != nil && hotKeys.activeBinding(for: .launcher) == nil
         statusItem?.isVisible = preferences.showStatusBarIcon || hasFailure
         if hasFailure {
             let warningImage = NSImage(systemSymbolName: "exclamationmark.magnifyingglass", accessibilityDescription: "Loupe")
@@ -158,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let reason = hotKeys.lastError?.localizedDescription ?? L10n.StatusBar.shortcutInUseFallback()
             hotKeyWarningItem?.title = L10n.StatusBar.shortcutUnavailableItem(reason: reason)
         }
+
     }
 
     private func configureMainMenu() {
@@ -211,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeyWarningItem = warning
 
         addItem(L10n.Menu.open(), action: #selector(openLauncher), to: menu)
+        menu.addItem(.separator())
         addItem(L10n.Menu.settings(), action: #selector(openSettings), keyEquivalent: ",", to: menu)
         menu.addItem(.separator())
         addItem(L10n.Menu.quit(), action: #selector(quit), keyEquivalent: "q", to: menu)
@@ -309,24 +448,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openLauncher() {
         guard !launcher.isLauncherVisible else { return }
-        launcher.show()
+        launcher.show(mode: .applications)
         scanner.refresh()
     }
 
-    private func toggleLauncher() {
-        if launcher.isLauncherVisible {
-            launcher.hide(reason: .dismissed)
-        } else {
-            openLauncher()
+    /// Global hot key router (design §1.1 state table).
+    ///
+    /// | panel state            | launcher hot key            | clipboard hot key                  |
+    /// |------------------------|-----------------------------|------------------------------------|
+    /// | hidden                 | open app search             | open clipboard history             |
+    /// | app search visible     | hide                        | switch to clipboard in place       |
+    /// | clipboard visible      | switch to app search in place | hide                             |
+    private func handleHotKey(_ action: HotKeyActionID) {
+        switch action {
+        case .launcher:
+            guard launcher.isLauncherVisible else {
+                openLauncher()
+                return
+            }
+            if launcher.mode == .applications {
+                launcher.hide(reason: .dismissed)
+            } else {
+                launcher.setMode(.applications)
+            }
+        case .clipboard:
+            guard clipboard.state != .disabled else {
+                if launcher.isLauncherVisible { launcher.hide(reason: .dismissed) }
+                openSettings()
+                return
+            }
+            guard launcher.isLauncherVisible else {
+                pasteService.captureTarget()
+                scheduleClipboardRefresh()
+                launcher.show(mode: .clipboard)
+                return
+            }
+            if launcher.mode == .clipboard {
+                launcher.hide(reason: .dismissed)
+            } else {
+                // In-place switch: keep the panel where it is, clear the query, refresh history.
+                pasteService.captureTarget()
+                scheduleClipboardRefresh()
+                launcher.setMode(.clipboard)
+            }
         }
     }
 
     @objc private func openSettings() {
         if settings == nil {
-            let controller = SettingsWindowController(preferences: preferences, hotKeys: hotKeys, scanner: scanner)
+            let controller = SettingsWindowController(
+                preferences: preferences,
+                hotKeys: hotKeys,
+                scanner: scanner,
+                clipboard: clipboard
+            )
             controller.onClose = { [weak self] in self?.settings = nil }
             controller.onHotKeyChanged = { [weak self] in self?.updateStatusItemUI() }
             controller.onStatusBarIconChanged = { [weak self] in self?.updateStatusItemUI() }
+            controller.onClipboardSettingsChanged = { [weak self] in
+                // Master switch or shortcut changed: register / release the clipboard hot key.
+                self?.applyClipboardHotKey()
+                self?.updateStatusItemUI()
+            }
             settings = controller
         }
         // Mark hide reason before presenting Settings because `makeKeyAndOrderFront` synchronously

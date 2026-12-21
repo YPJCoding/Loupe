@@ -7,8 +7,27 @@ let package = Package(
     products: [.executable(name: "Loupe", targets: ["Loupe"])],
     targets: [
         .target(name: "LoupeCore"),
-        .executableTarget(name: "Loupe", dependencies: ["LoupeCore"]),
-        .testTarget(name: "LoupeTests", dependencies: ["LoupeCore"])
+        // System background + persistence layer (SQLite3 / ImageIO / AppKit monitor).
+        // Kept as a library target so it can be unit-tested on its own (the executable
+        // target uses top-level `main.swift` and therefore cannot be imported by tests).
+        // Sources still live in the required `Sources/Loupe/Clipboard/` location.
+        .target(
+            name: "LoupeClipboard",
+            dependencies: ["LoupeCore"],
+            path: "Sources/Loupe/Clipboard",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        .executableTarget(
+            name: "Loupe",
+            dependencies: ["LoupeCore", "LoupeClipboard"],
+            exclude: ["Clipboard"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        .testTarget(
+            name: "LoupeTests",
+            dependencies: ["LoupeCore", "LoupeClipboard"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        )
     ],
     swiftLanguageModes: [.v6]
 )

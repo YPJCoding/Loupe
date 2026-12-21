@@ -35,36 +35,19 @@ public enum SearchEngine {
         }.map(\.entry)
     }
 
+    // These helpers now live in `FuzzyMatcher` (shared with clipboard search) and are
+    // kept here as thin forwarding shims so `AppEntry` and existing callers stay stable.
     static func normalize(_ value: String) -> String {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        FuzzyMatcher.normalize(value)
     }
 
     static func words(in normalized: String) -> [String] {
-        normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        FuzzyMatcher.words(in: normalized)
     }
 
     /// Splits raw names on punctuation, whitespace, and camelCase boundaries (e.g. `WeChat` -> `["we", "chat"]`).
     static func words(inRaw raw: String) -> [String] {
-        var result: [String] = []
-        for token in raw.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
-            var start = token.startIndex
-            var index = token.startIndex
-            while index < token.endIndex {
-                let next = token.index(after: index)
-                if index > start, token[index].isUppercase {
-                    let prev = token[token.index(before: index)]
-                    if !prev.isUppercase || (next < token.endIndex && token[next].isLowercase) {
-                        let part = normalize(String(token[start..<index]))
-                        if !part.isEmpty { result.append(part) }
-                        start = index
-                    }
-                }
-                index = next
-            }
-            let tail = normalize(String(token[start..<token.endIndex]))
-            if !tail.isEmpty { result.append(tail) }
-        }
-        return result
+        FuzzyMatcher.words(inRaw: raw)
     }
 
     private static func match(
@@ -132,12 +115,6 @@ public enum SearchEngine {
     }
 
     private static func isSubsequence(_ query: String, of name: String) -> Bool {
-        guard !query.isEmpty else { return false }
-        var cursor = query.startIndex
-        for character in name where character == query[cursor] {
-            cursor = query.index(after: cursor)
-            if cursor == query.endIndex { return true }
-        }
-        return false
+        FuzzyMatcher.isSubsequence(query, of: name)
     }
 }
